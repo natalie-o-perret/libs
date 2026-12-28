@@ -36,8 +36,14 @@ loop! = |connection, state, commands, since| {
 				return Err(ServerClosed)
 			}
 			if state.phase != Ready and out.state.phase == Ready {
-				if commands == ["--interactive"] {
-					return Interactive.run!(connection, out.state)
+				match commands {
+					["--interactive"] => {
+						return Interactive.run!(connection, out.state, "#roc")
+					}
+					["--interactive", channel] => {
+						return Interactive.run!(connection, out.state, channel)
+					}
+					_ => {}
 				}
 				_ = send!(connection, out.state, commands)?
 				loop!(connection, out.state, [], since)

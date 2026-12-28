@@ -10,5 +10,5 @@ import Settings
 main! = |args| match Settings.words(args)? {
 	["--read-stdin"] => Console.copy!({})
 	[port, nick, .. as commands] => ClientApp.run!(U16.from_str(port) ? |_| InvalidPort, nick, commands, Settings.password!({})?)
-	_ => Err(Usage("client <port> <nick> [--interactive | IRC command ...]"))
+	_ => Err(Usage("client <port> <nick> [--interactive [channel] | IRC command ...]"))
 }

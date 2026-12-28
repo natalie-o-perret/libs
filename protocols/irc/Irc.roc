@@ -11,6 +11,7 @@ import Xdcc
 import Client
 import Server
 import Bouncer
+import Snapshot
 import Room
 import ServerSessions
 
@@ -66,7 +67,10 @@ Irc :: [].{
 	## Single-network bouncer core with authenticated attachment and recent replay.
 	Bouncer : Bouncer
 
-	## One local shared channel with at most 12 registered users.
+	## Versioned, validated standalone bouncer state.
+	Snapshot : Snapshot
+
+	## Multi-channel routing for up to 64 registered users.
 	Room : Room
 
 	## Account-owned logical sessions, separate from transport connections.

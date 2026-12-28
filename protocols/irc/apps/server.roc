@@ -30,7 +30,7 @@ loop! = |listener, auth| {
 		ticked = ServerPeers.tick!($state, $state.peers.keys(), auth)?
 		$state = ticked
 		match listener.accept!({ accept_timeout: After(Duration.millis(5)), io_timeout: Duration.seconds(2) }) {
-			Ok(connection) if ticked.peers.len() < 12 => {
+			Ok(connection) if ticked.peers.len() < Irc.Room.capacity => {
 				if $next_id == U64.highest {
 					return Err(ConnectionLimit)
 				}

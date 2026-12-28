@@ -5,10 +5,28 @@ import pf.Sleep
 import pf.Tcp
 import irc.Irc
 import Net
+import BouncerStore
 
 BouncerLink :: [].{
-	Config : { port : U16, credential : Str }
+	Config : { port : U16, credential : Str, store : BouncerStore.Store }
 	Link : { socket : Tcp.Connection, core : Irc.Bouncer.State }
+
+	start! : Config, Str => Try(Link, _)
+	start! = |config, nick| match BouncerStore.load!(config.store)? {
+		Fresh => {
+			link = connect!(config, nick)?
+			_ = BouncerStore.save!(config.store, link.core)?
+			Ok(link)
+		}
+		Restore(saved) => {
+			link = connect!(config, saved.nick)?
+			if link.core.upstream.nick != saved.nick {
+				return Err(UpstreamNickChanged)
+			}
+			_ = Net.write!(link.socket, saved.channels.to_list().map(|(_, channel)| "JOIN ${channel}"))?
+			Ok({ ..link, core: { ..link.core, history: saved.history } })
+		}
+	}
 
 	connect! : Config, Str => Try(Link, _)
 	connect! = |config, nick| {

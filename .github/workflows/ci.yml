@@ -113,6 +113,9 @@ jobs:
           roc build protocols/irc/apps/bouncer.roc --output=irc-bouncer
           roc check protocols/irc/tests/apps.roc
           roc protocols/irc/tests/apps.roc -- ./irc-server ./irc-client ./irc-bouncer
+      - name: Check TLS, multi-channel chat, restart and history validation
+        timeout-minutes: 2
+        run: python3 protocols/irc/tests/parity.py ./irc-server ./irc-client ./irc-bouncer
 
   bundles:
     name: standalone library bundles

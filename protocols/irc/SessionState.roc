@@ -39,14 +39,19 @@ SessionState :: [].{
 	replay : State, U64 -> Try(List(Str), Err)
 	replay = |state, member| {
 		stored = state.room.members.get(member) ? |_| UnknownMember
-		joined = if stored.joined {
-			join = RoomState.line(RoomState.source(stored.nick), "JOIN", ["#roc"])?
-			names = Room.receive(state.room, member, "NAMES #roc")?
-			topic = Room.receive(state.room, member, "TOPIC #roc")?
-			[join]
-				.concat(names.deliveries.map(|item| item.line))
-				.concat(topic.deliveries.map(|item| item.line))
-		} else []
+		joined = stored.channels.fold_try(
+			[],
+			|lines, channel| {
+				join = RoomState.line(RoomState.source(stored.nick), "JOIN", [channel])?
+				names = Room.receive(state.room, member, "NAMES ${channel}")?
+				topic = Room.receive(state.room, member, "TOPIC ${channel}")?
+				Ok(
+					lines.append(join)
+						.concat(names.deliveries.map(|item| item.line))
+						.concat(topic.deliveries.map(|item| item.line)),
+				)
+			},
+		)?
 		Ok(joined.concat(state.history.get(member).ok_or([])))
 	}
 }

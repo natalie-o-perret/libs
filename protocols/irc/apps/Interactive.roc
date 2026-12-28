@@ -8,20 +8,24 @@ import Console
 import Net
 
 Interactive :: [].{
-	run! : Tcp.Connection, Irc.Client.State => Try({}, _)
-	run! = |connection, session| {
-		_ = Net.write!(connection, [Irc.Client.send(session, "JOIN", ["#roc"])?])?
+	run! : Tcp.Connection, Irc.Client.State, Str => Try({}, _)
+	run! = |connection, session, channel| {
+		if !Irc.Room.valid_channel(channel) {
+			return Err(InvalidChannel)
+		}
+		_ = Net.write!(connection, [Irc.Client.send(session, "JOIN", [channel])?])?
 		_ = Stdout.line!(Chat.help)?
 		reader = Console.start!({})?
-		result = loop!(connection, session, reader)
+		result = loop!(connection, session, reader, channel)
 		closed = reader.close!()
 		_ = result?
 		closed
 	}
 }
 
-loop! : Tcp.Connection, Irc.Client.State, Cmd.Child => Try({}, _)
-loop! = |connection, initial, reader| {
+loop! : Tcp.Connection, Irc.Client.State, Cmd.Child, Str => Try({}, _)
+loop! = |connection, initial, reader, channel| {
+	var $target = channel
 	var $session = initial
 	var $pending = []
 	while True {
@@ -49,11 +53,16 @@ loop! = |connection, initial, reader| {
 			}
 			Line(text, rest) => {
 				$pending = rest
-				match Chat.action($session, text) {
+				match Chat.action($session, $target, text) {
 					Skip => {}
 					Help => Stdout.line!(Chat.help)?
 					Invalid => Stdout.line!("Invalid or oversized message. Type /help for commands.")?
-					Send(line) => Net.write!(connection, [line])?
+					Send(line) => {
+						_ = Net.write!(connection, [line])?
+						if line.starts_with("JOIN ") {
+							$target = line.drop_prefix("JOIN ")
+						}
+					}
 					Quit => {
 						return quit!(connection)
 					}

@@ -1,5 +1,6 @@
 import pf.Env
 import Settings
+import irc.Irc
 
 ServerAuth :: [].{
 	Config : [Shared(Str), Accounts(Dict(Str, Str))]
@@ -13,7 +14,7 @@ ServerAuth :: [].{
 	parse : Str -> Try(Dict(Str, Str), [InvalidAccounts])
 	parse = |text| {
 		lines = text.drop_suffix("\n").split_on("\n")
-		if lines.len() > 12 {
+		if lines.len() > Irc.Room.capacity {
 			return Err(InvalidAccounts)
 		}
 		lines.fold_try(Dict.empty(), add_account)
@@ -60,7 +61,7 @@ accounts = Dict.from_list([("alice", "alice-test-token"), ("bob", "bob-private-t
 
 expect ServerAuth.parse("alice=alice-test-token\nbob=bob-private-token\n") == Ok(accounts)
 expect ["", "alice=short", "Alice=alice-test-token", "a b=alice-test-token", "a=alice-test-token\na=bob-private-token", "a=alice-test-token\nb=alice-test-token", "a=alice-test-token\n\n", "a=alice-test-token\r", "a=alice-test-toke\u(0000)"].all(|text| ServerAuth.parse(text) == Err(InvalidAccounts))
-expect ServerAuth.parse(Str.join_with(List.repeat("a=alice-test-token", 13), "\n")) == Err(InvalidAccounts)
+expect ServerAuth.parse(Str.join_with(List.repeat("a=alice-test-token", Irc.Room.capacity + 1), "\n")) == Err(InvalidAccounts)
 expect ServerAuth.parse("a=${Str.repeat("x", 127)}") == Err(InvalidAccounts)
 expect ServerAuth.verify(Accounts(accounts), "alice:alice-test-token", []) == Ok(Account("alice"))
 expect ServerAuth.verify(Accounts(accounts), "alice:alice-test-token", [Account("alice")]) == Err(Denied)
