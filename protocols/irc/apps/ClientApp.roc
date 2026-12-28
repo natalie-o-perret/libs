@@ -1,3 +1,4 @@
+import Device
 import Endpoint
 import pf.Monotonic
 import pf.Stdout
@@ -12,7 +13,7 @@ ClientApp :: [].{
 		if port == 0 {
 			return Err(InvalidPort)
 		}
-		started = Irc.Client.start({ nick, user: "roc", real_name: "roc-libs client" })?
+		started = Irc.Client.start({ nick, user: Device.user!({})?, real_name: "roc-libs client" })?
 		connection = Endpoint.connect!(port)?
 		pass = Irc.format({ command: "PASS", params: [password], prefix: NoPrefix, tags: Dict.empty() })
 		_ = Net.write!(connection, started.send.prepend(pass))?

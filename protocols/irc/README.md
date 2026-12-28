@@ -1,7 +1,8 @@
 # irc
 
 IRC library, client, server and bouncer for Roc 0.1.0.
-See [TLS for remote connections](#tls-for-remote-connections) and
+See [multiple upstreams and per-device history](SESSIONS.md),
+[TLS for remote connections](#tls-for-remote-connections) and
 [Persistent bouncer history](#persistent-bouncer-history) for deployment options.
 See [Run the three apps](#run-the-three-apps) for an interactive chat and replay example.
 
@@ -174,10 +175,10 @@ Roc 0.1.0, Rust with rustup, curl, Git and zstd or 7-Zip.
 | Windows | x86-64 | Git Bash, MSVC build tools, Windows SDK, Zig 0.17.0 and Python 3 for the platform compiler adapter |
 
 Run these commands from the repository root in Bash (Git Bash on Windows).
-On Linux, install the musl target for your CPU first with
+On Linux, add the musl target for your CPU with
 `rustup target add --toolchain 1.97.1 x86_64-unknown-linux-musl` or
 `rustup target add --toolchain 1.97.1 aarch64-unknown-linux-musl`
-after installing Rust 1.97.1.
+between the install and build commands below.
 
 ```sh
 rustup toolchain install 1.97.1 --profile minimal --component llvm-tools-preview
@@ -282,7 +283,12 @@ servers that do not provide persistent sessions themselves.
 
 ### Standalone bouncer
 
-The bouncer shares one upstream connection between devices. Set
+Use `./irc-bouncer --networks` to run up to eight identities in one process.
+[Configure an independent listener, credentials and history per network](SESSIONS.md).
+Set `IRC_DEVICE_ID` in the client to resume only missed messages on that device.
+Without a label, each attachment receives the retained incoming history.
+
+Each network shares one upstream connection between devices. Set
 `IRC_CLIENT_LIMIT` to a number from 1 to 64 (default 16). Clients still
 registering count towards this limit. Each device authenticates
 independently. Registered clients share the upstream nickname, channels and
@@ -297,11 +303,10 @@ uses `name:token` upstream. When `IRC_UPSTREAM_PASSWORD` is absent, TLS connecti
 send no PASS. Plain loopback connections retain the original `IRC_PASSWORD`
 fallback. An empty or invalid value fails startup.
 
-Reattachment authenticates again,
-restores joined channels and replays recent incoming messages. Without
+Reattachment authenticates again and restores joined channels. Without
 `IRC_HISTORY_FILE`, stopping the bouncer loses this in-memory state.
 
-After a registered upstream connection ends unexpectedly, the bouncer
+In single-network mode, after a registered upstream disconnects, the bouncer
 keeps its listener, attached clients and recent history. It reconnects at most six
 times, waiting 100, 200, 400, 800, 1600 and 1600 ms before those attempts.
 Connection and registration timeouts are additional. While retrying, it

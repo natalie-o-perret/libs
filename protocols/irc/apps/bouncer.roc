@@ -7,6 +7,7 @@ import BouncerApp
 import Settings
 
 main! = |args| match Settings.words(args)? {
+	["--networks"] => BouncerApp.networks!({})
 	[listen_port, upstream_port, nick] => BouncerApp.run!(U16.from_str(listen_port) ? |_| InvalidPort, U16.from_str(upstream_port) ? |_| InvalidPort, nick, Settings.password!({})?)
-	_ => Err(Usage("bouncer <listen-port> <upstream-port> <nick>"))
+	_ => Err(Usage("bouncer <listen-port> <upstream-port> <nick> or bouncer --networks"))
 }

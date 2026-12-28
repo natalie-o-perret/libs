@@ -1,38 +1,34 @@
-## Own upstream registration here. Reconnects never resend user messages.
+## Registration consumes one line per poll, so a silent upstream never
+## occupies another profile's registration deadline.
 import pf.Monotonic
-import pf.Sleep
 import pf.Tcp
 import irc.Irc
 import Net
 import BouncerStore
+import BouncerProfiles
+import BouncerPeer
 import Endpoint
 
 BouncerLink :: [].{
-	Config : { port : U16, credential : Str, store : BouncerStore.Store }
-	Link : { socket : Tcp.Connection, core : Irc.Bouncer.State }
+	Joining : { socket : Tcp.Connection, core : Irc.Bouncer.State, since : Monotonic }
 
-	start! : Config, Str => Try(Link, _)
-	start! = |config, nick| match BouncerStore.load!(config.store)? {
-		Fresh => {
-			link = connect!(config, nick)?
-			_ = BouncerStore.save!(config.store, link.core)?
-			Ok(link)
-		}
-		Restore(saved) => {
-			link = connect!(config, saved.nick)?
-			if link.core.upstream.nick != saved.nick {
-				return Err(UpstreamNickChanged)
+	seed! : BouncerProfiles.Profile => Try(BouncerPeer.State, _)
+	seed! = |profile| {
+		initial = start(profile.nick)?.state
+		match BouncerStore.load!(profile.store)? {
+			Fresh => Ok({ shared: Irc.Bouncer.shared_start(initial), devices: Dict.empty(), peers: Dict.empty() })
+			Restore(saved) => {
+				upstream = { nick: saved.state.nick, phase: Ready }
+				core = { ..initial, upstream, history: saved.state.history, channels: saved.state.channels }
+				Ok({ shared: Irc.Bouncer.shared_start(core), devices: saved.devices, peers: Dict.empty() })
 			}
-			_ = Net.write!(link.socket, saved.channels.to_list().map(|(_, channel)| "JOIN ${channel}"))?
-			Ok({ ..link, core: { ..link.core, history: saved.history } })
 		}
 	}
 
-	connect! : Config, Str => Try(Link, _)
-	connect! = |config, nick| {
-		started = Irc.Bouncer.start({ nick, user: "roc", real_name: "roc-libs bouncer" }, "bouncer.local", 100)?
-		socket = Endpoint.connect!(config.port)?
-		# Never send the device credential to an external network by default.
+	begin! : BouncerProfiles.Profile, Str => Try(Joining, _)
+	begin! = |config, nick| {
+		started = start(nick)?
+		socket = Endpoint.connect_to!(config.host, config.port)?
 		registration = if config.credential == "" {
 			started.upstream
 		} else {
@@ -40,59 +36,46 @@ BouncerLink :: [].{
 			started.upstream.prepend(pass)
 		}
 		_ = Net.write!(socket, registration)?
-		core = register!(started.state, socket, Monotonic.now!())?
-		Ok({ socket, core })
+		Ok({ socket, core: started.state, since: Monotonic.now!() })
 	}
 
-	reconnect! : Config, Irc.Bouncer.State => Try(Link, _)
-	reconnect! = |config, previous| retry!(config, previous, [100, 200, 400, 800, 1600, 1600])
-}
-
-register! : Irc.Bouncer.State, Tcp.Connection, Monotonic => Try(Irc.Bouncer.State, _)
-register! = |state, upstream, since| {
-	if since.elapsed!().to_millis() >= 10000 {
-		return Err(RegistrationTimeout)
-	}
-	match Net.read!(upstream)? {
-		Ended => Err(UpstreamEnded)
-		Idle => register!(state, upstream, since)
-		Line(line) => {
-			msg = Irc.parse(line) ? |_| InvalidLine
-			if ["ERROR", "432", "433", "464", "465"].contains(msg.command) {
-				return Err(RegistrationRefused)
-			}
-			out = Irc.Bouncer.upstream(state, line)?
-			_ = Net.write!(upstream, out.upstream)?
-			match out.state.upstream.phase {
-				Ready => Ok(out.state)
-				Closed => Err(RegistrationRefused)
-				Registering => register!(out.state, upstream, since)
+	poll! : Joining => Try(Joining, _)
+	poll! = |link| {
+		if link.since.elapsed!().to_millis() >= 10000 {
+			return Err(RegistrationTimeout)
+		}
+		match Net.read!(link.socket)? {
+			Ended => Err(UpstreamEnded)
+			Idle => Ok(link)
+			Line(line) => {
+				msg = Irc.parse(line) ? |_| InvalidLine
+				if ["ERROR", "432", "433", "464", "465"].contains(msg.command) {
+					return Err(RegistrationRefused)
+				}
+				out = Irc.Bouncer.upstream(link.core, line)?
+				_ = Net.write!(link.socket, out.upstream)?
+				Ok({ ..link, core: out.state })
 			}
 		}
 	}
-}
 
-retry! : BouncerLink.Config, Irc.Bouncer.State, List(U64) => Try(BouncerLink.Link, _)
-retry! = |config, previous, delays| match delays {
-	[] => Err(ReconnectExhausted)
-	[delay, .. as rest] => {
-		_ = Sleep.millis!(delay)?
-		match resume!(config, previous) {
-			Err(TcpErr(_)) | Err(UpstreamEnded) | Err(RegistrationTimeout) => retry!(config, previous, rest)
-			other => other
+	resume! : Joining, BouncerPeer.State, BouncerStore.Store => Try(BouncerPeer.State, _)
+	resume! = |link, previous, store| {
+		prior = previous.shared.core
+		if prior.upstream.phase == Registering {
+			_ = BouncerStore.save!(store, link.core, previous.devices)?
+			return Ok(BouncerPeer.resume(previous, link.core, Monotonic.now!()))
 		}
+		if link.core.upstream.nick != prior.upstream.nick {
+			return Err(UpstreamNickChanged)
+		}
+		# Only server-confirmed JOINs populate the new session's channel map.
+		joins = prior.channels.to_list().map(|(_, channel)| "JOIN ${channel}")
+		_ = Net.write!(link.socket, joins)?
+		core = { ..link.core, history: prior.history }
+		Ok(BouncerPeer.resume(previous, core, Monotonic.now!()))
 	}
 }
 
-resume! : BouncerLink.Config, Irc.Bouncer.State => Try(BouncerLink.Link, _)
-resume! = |config, previous| {
-	link = BouncerLink.connect!(config, previous.upstream.nick)?
-	if link.core.upstream.nick != previous.upstream.nick {
-		return Err(UpstreamNickChanged)
-	}
-	# Only server-confirmed JOINs populate the new session's channel map.
-	joins = previous.channels.to_list().map(|(_, channel)| "JOIN ${channel}")
-	_ = Net.write!(link.socket, joins)?
-	core = { ..link.core, downstream: previous.downstream, history: previous.history }
-	Ok({ ..link, core })
-}
+start : Str -> Try(Irc.Bouncer.Output, Irc.Bouncer.Err)
+start = |nick| Irc.Bouncer.start({ nick, user: "roc", real_name: "roc-libs bouncer" }, "bouncer.local", 100)

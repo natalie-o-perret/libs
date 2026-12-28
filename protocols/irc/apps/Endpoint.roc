@@ -25,8 +25,10 @@ Endpoint :: [].{
 	}
 
 	upstream! : {} => Try(Str, _)
-	upstream! = |_| {
-		host = setting!("IRC_UPSTREAM_HOST", "127.0.0.1")?
+	upstream! = |_| upstream_for!(setting!("IRC_UPSTREAM_HOST", "127.0.0.1")?)
+
+	upstream_for! : Str => Try(Str, _)
+	upstream_for! = |host| {
 		switch = setting!("IRC_UPSTREAM_TLS", "false")?
 		cert = setting!("IRC_UPSTREAM_CERT", "")?
 		key = setting!("IRC_UPSTREAM_KEY", "")?
@@ -42,8 +44,10 @@ Endpoint :: [].{
 	}
 
 	connect! : U16 => Try(Tcp.Connection, _)
-	connect! = |port| {
-		host = upstream!({})?
+	connect! = |port| connect_to!(upstream!({})?, port)
+
+	connect_to! : Str, U16 => Try(Tcp.Connection, _)
+	connect_to! = |host, port| {
 		socket = Tcp.connect!(host, port, { connect_timeout: Duration.seconds(5), io_timeout: Duration.seconds(2) })?
 		Ok(socket.with_line_limit(4608))
 	}

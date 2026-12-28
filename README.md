@@ -13,7 +13,7 @@ Each directory with a `main.roc` package header is its own Roc package.
 | [`tui`](tui) | `Tui` | Pure keys/mouse input, line editing, styled screens, gradients and tables |
 | [`protocols/ftp`](protocols/ftp) | `Ftp` | FTP replies, commands and data connection addresses |
 | [`protocols/http`](protocols/http) | `Http` | Pure form encoding, Link fields and retry policy |
-| [`protocols/irc`](protocols/irc) | `Irc` | IRC messages, sessions, [multi-channel client, server and persistent multi-client bouncer with native TLS](protocols/irc/README.md#run-the-three-apps) |
+| [`protocols/irc`](protocols/irc) | `Irc` | IRC messages, sessions, [native TLS client, server and persistent multi-network bouncer with per-device replay](protocols/irc/README.md#run-the-three-apps) |
 | [`protocols/mail`](protocols/mail) | `Mail` | SMTP/POP3 commands and replies, bounded dot framing, message headers and UTF-8 MIME text |
 | [`protocols/sftp`](protocols/sftp) | `Sftp` | SFTP v3 framing, attributes and typed file/directory requests and replies |
 | [`protocols/torrent`](protocols/torrent) | `Torrent` | BitTorrent bencode, metainfo, trackers and peer wire |

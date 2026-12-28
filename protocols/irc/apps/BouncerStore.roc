@@ -4,21 +4,28 @@ import pf.File
 import pf.Path
 import pf.Random
 import irc.Irc
-import Endpoint
+import BouncerCursor
+import pf.OsStr
 
 BouncerStore :: [].{
 	Store : [Memory, Disk({ path : Path, owner : Str, port : U16, network : Str })]
-	Loaded : [Fresh, Restore(Irc.Snapshot.State)]
-	open! : Str, U16 => Try(Store, _)
-	open! = |owner, port| match Env.var!("IRC_HISTORY_FILE") {
-		Err(VarNotFound(_)) => Ok(Memory)
-		Err(err) => Err(err)
-		Ok(value) => {
-			if value.to_str_try().ok_or("") == "" {
-				return Err(InvalidHistoryPath)
+	Loaded : [Fresh, Restore(BouncerCursor.Saved)]
+	open! : Str, Str, U16, Str => Try(Store, _)
+	open! = |name, owner, port, host| {
+		key = if (name == "") "IRC_HISTORY_FILE" else "IRC_${name}_HISTORY_FILE"
+		network = if (name == "") prefix(host) else "roc-irc-profile-v1\n${name}\n${host}\n"
+		match Env.var!(OsStr.from_str(key)) {
+			Err(VarNotFound(_)) => Ok(Memory)
+			Err(err) => Err(err)
+			Ok(value) => {
+				if value.to_str_try().ok_or("") == "" {
+					return Err(InvalidHistoryPath)
+				}
+				raw = Path.absolute!(Path.from_os_str(value))?
+				dir = Path.canonicalize!(Path.parent(raw) ? |_| InvalidHistoryPath)?
+				file = (Path.filename(raw) ? |_| InvalidHistoryPath).to_str() ? |_| InvalidHistoryPath
+				Ok(Disk({ path: Path.join(dir, file), owner, port, network }))
 			}
-			network = prefix(Endpoint.upstream!({})?)
-			Ok(Disk({ path: Path.absolute!(Path.from_os_str(value))?, owner, port, network }))
 		}
 	}
 
@@ -42,26 +49,18 @@ BouncerStore :: [].{
 				if !text.starts_with(network) {
 					return Err(InvalidSnapshot)
 				}
-				Ok(Restore(Irc.Snapshot.decode(owner, port, text.drop_prefix(network))?))
+				Ok(Restore(BouncerCursor.decode(owner, port, text.drop_prefix(network))?))
 			}
 			Ok(_) => Err(InvalidHistoryPath)
 		}
 	}
 
-	update! : Store, Irc.Bouncer.State, Irc.Bouncer.State => Try({}, _)
-	update! = |store, previous, next| {
-		if previous.history == next.history and previous.channels == next.channels and previous.upstream.nick == next.upstream.nick {
-			return Ok({})
-		}
-		save!(store, next)
-	}
-
-	save! : Store, Irc.Bouncer.State => Try({}, _)
-	save! = |store, core| match store {
+	save! : Store, Irc.Bouncer.State, BouncerCursor.Map => Try({}, _)
+	save! = |store, core, devices| match store {
 		Memory => Ok({})
 		Disk({ path, owner, port, network }) => {
 			state = { nick: core.upstream.nick, history: core.history, channels: core.channels }
-			text = network.concat(Irc.Snapshot.encode(owner, port, state)?)
+			text = network.concat(BouncerCursor.encode(devices)).concat(Irc.Snapshot.encode(owner, port, state)?)
 			if text.count_utf8_bytes() > Irc.Snapshot.limit {
 				return Err(InvalidSnapshot)
 			}

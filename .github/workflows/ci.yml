@@ -155,6 +155,10 @@ jobs:
         if: matrix.sdk == 'x64musl'
         timeout-minutes: 2
         run: python3 protocols/irc/tests/multi.py ./irc-server ./irc-bouncer
+      - name: Check concurrent upstreams, device catch-up and restart
+        if: matrix.sdk == 'x64musl'
+        timeout-minutes: 3
+        run: python3 protocols/irc/tests/networks.py ./irc-server ./irc-client ./irc-bouncer
       - name: Check native TLS, multi-channel chat, restart and history validation
         if: matrix.sdk == 'x64musl'
         timeout-minutes: 2

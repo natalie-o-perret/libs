@@ -3,10 +3,12 @@ import pf.Tcp
 import irc.Irc
 import Net
 import Settings
+import BouncerCursor
+import BouncerDevice
 
 BouncerPeer :: [].{
 	Peer : { connection : Tcp.Connection, accepted : Monotonic, active : Monotonic, ping : Bool }
-	State : { shared : Irc.Bouncer.SharedState, peers : Dict(U64, Peer) }
+	State : { shared : Irc.Bouncer.SharedState, peers : Dict(U64, Peer), devices : BouncerCursor.Map }
 	Step : [Advanced(State), Lost(State)]
 
 	## Upstream retry waits pause polling. Resume idle timers without extending
@@ -14,25 +16,27 @@ BouncerPeer :: [].{
 	resume : State, Irc.Bouncer.State, Monotonic -> State
 	resume = |state, core, now| {
 		peers = Dict.from_list(state.peers.to_list().map(|(id, peer)| (id, { ..peer, active: now, ping: False })))
-		{ shared: { ..state.shared, core }, peers }
+		{ ..state, shared: { ..state.shared, core }, peers }
 	}
 
-	## Write final refusals before removing closed sockets. A broken writer only
-	## detaches its own session. Rebuild the map to release socket handles now.
+	## A broken writer only detaches its own session.
 	deliver! : State, Irc.Bouncer.SharedOutput => State
 	deliver! = |state, out| {
 		var $shared = out.state
+		var $devices = state.devices
 		for delivery in out.deliveries {
 			match state.peers.get(delivery.id) {
 				Ok(target) => {
 					if Net.write!(target.connection, delivery.lines).is_err() {
 						$shared = Irc.Bouncer.shared_detach($shared, delivery.id)
+					} else {
+						$devices = BouncerDevice.delivered($shared, $devices, delivery.id)
 					}
 				}
 				Err(_) => {}
 			}
 		}
-		retain(state.peers, $shared)
+		retain({ ..state, devices: $devices }, $shared)
 	}
 
 	tick! : State, List(U64), Tcp.Connection, Str => Step
@@ -48,16 +52,16 @@ BouncerPeer :: [].{
 	}
 }
 
-retain : Dict(U64, BouncerPeer.Peer), Irc.Bouncer.SharedState -> BouncerPeer.State
-retain = |peers, shared| {
-	active = peers.to_list().keep_if(|(id, _)| shared.sessions.contains(id))
-	{ shared, peers: Dict.from_list(active) }
+retain : BouncerPeer.State, Irc.Bouncer.SharedState -> BouncerPeer.State
+retain = |state, shared| {
+	active = state.peers.to_list().keep_if(|(id, _)| shared.sessions.contains(id))
+	{ ..state, shared, peers: Dict.from_list(active) }
 }
 
 poll! : BouncerPeer.State, U64, BouncerPeer.Peer, Tcp.Connection, Str => BouncerPeer.Step
 poll! = |state, id, peer, upstream, password| {
 	ready = state.shared.sessions.get(id).map_ok(|session| session.phase == Ready).ok_or(False)
-	drop = |_| Advanced(retain(state.peers, Irc.Bouncer.shared_detach(state.shared, id)))
+	drop = |_| Advanced(retain(state, Irc.Bouncer.shared_detach(state.shared, id)))
 	idle = peer.active.elapsed!().to_millis()
 	if (!ready and peer.accepted.elapsed!().to_millis() >= 10000) or idle >= 60000 {
 		return drop({})
@@ -73,7 +77,8 @@ poll! = |state, id, peer, upstream, password| {
 		Idle => Advanced(state)
 		Line(line) => match process(state.shared, id, line, password) {
 			Err(_) => drop({})
-			Ok(out) => {
+			Ok(result) => {
+				out = if (ready) result else BouncerDevice.attach(result, state.devices, id)
 				if Net.write!(upstream, out.upstream).is_err() {
 					return Lost(state)
 				}

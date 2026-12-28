@@ -1,11 +1,12 @@
 ## One upstream and bounded recent history. Use shared_start for simultaneous devices.
-# shortcut: recent incoming replay has no delivery cursor, add tracking before promising lossless or exactly-once history.
 import BouncerDown
 import BouncerShared
 import BouncerUp
 import BouncerState
 import Client
 import Server
+import Line
+import Relay
 
 Bouncer :: [].{
 
@@ -13,6 +14,8 @@ Bouncer :: [].{
 	## deliveries to their connection IDs. Verify every attachment separately.
 	SharedState : BouncerShared.State
 	SharedOutput : BouncerShared.Output
+	records : Line.Message -> Bool
+	records = Relay.chat
 	shared_start : State -> SharedState
 	shared_start = BouncerShared.start
 	shared_attach : SharedState, U64 -> Try(SharedState, Err)

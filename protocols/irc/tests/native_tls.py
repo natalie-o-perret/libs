@@ -30,8 +30,12 @@ CN=localhost
 [ca]
 basicConstraints=critical,CA:TRUE
 keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
 [leaf]
 basicConstraints=critical,CA:FALSE
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth,clientAuth
 subjectAltName=DNS:localhost
 """)
@@ -63,6 +67,7 @@ def service(binary, *args, **env):
 @contextmanager
 def terminal(port, name):
     ctx = ssl.create_default_context(cafile="ca.pem")
+    ctx.verify_flags |= ssl.VERIFY_X509_STRICT
     ctx.load_cert_chain("leaf.pem", "leaf.key")
     with socket.create_connection(("127.0.0.1", int(port)), timeout=10) as raw:
         with ctx.wrap_socket(raw, server_hostname="localhost") as conn:
