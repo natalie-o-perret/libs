@@ -71,7 +71,8 @@ pub fn Store.validate(store: Store) fails { irc.Error } {
     }
 }
 
-priv fn Store.resize(mut store: Store, limit: u64) {
+pub fn Store.resize(mut store: Store, limit: u64) fails { irc.Error } {
+    if limit > 10000 { fail irc.Error.InvalidLimit }
     let counts = Map.new<str, u64>()
     for record in store.records {
         let key = "${record.network}\0${record.target}"
@@ -103,7 +104,7 @@ pub fn Database.open(path: str, limit: u64) -> Database needs { std.sys.Fs } fai
         let bytes = try { std.sys.Fs.read_regular_bounded_nofollow(path, 67108864)?.to_str()? } catch { std.Malformed { .. } => fail irc.Error.HistoryCorrupt, _ => ? }
         data = try { std.json.decode<Store>(bytes)? } catch { std.json.Bad { .. } => fail irc.Error.HistoryCorrupt }
         data.validate()?
-        if data.limit != limit { data.resize(limit); resized = true }
+        if data.limit != limit { data.resize(limit)?; resized = true }
     }
     Database { lock: move lock, path: path.clone(), data: move data }
     }

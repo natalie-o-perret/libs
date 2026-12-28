@@ -4,6 +4,7 @@
 import json
 from pathlib import Path
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -121,7 +122,7 @@ class BouncerPeer(CapPeer):
     caps = "server-time message-tags batch draft/chathistory multi-prefix away-notify extended-join setname cap-notify invite-notify"
 
 
-def configured_bouncer(server, client, bouncer):
+def configured_bouncer(server, client, bouncer, backend):
     context = ssl.create_default_context(cafile=str(FIXTURES / "root.pem"))
     with tempfile.TemporaryDirectory(prefix="irc-proxy-", dir=Path.cwd()) as temp:
         temp = Path(temp)
@@ -140,7 +141,7 @@ def configured_bouncer(server, client, bouncer):
         server_values["tls_listen"] = "127.0.0.1:0"
         write_config(second_config, "server", server_values)
         second = Daemon(server, ["--config", second_config])
-        history_file = temp / "bouncer-history.json"
+        history_file = temp / ("bouncer-history.sqlite" if backend == "sqlite" else "bouncer-history.json")
         config = temp / "bouncer.toml"
         write_config(config, "bouncer", {
             "listen": "", "tls_listen": "127.0.0.1:0", "tls_cert": str(FIXTURES / "cert.pem"),
@@ -161,7 +162,7 @@ def configured_bouncer(server, client, bouncer):
                 }
                 out.write("\n[[bouncer.network]]\n")
                 out.writelines(f"{key}={json.dumps(value)}\n" for key, value in values.items())
-            out.write(f'\n[bouncer.history]\nbackend="file"\ndsn={json.dumps(str(history_file))}\nlimit=3\n')
+            out.write(f'\n[bouncer.history]\nbackend="{backend}"\ndsn={json.dumps(str(history_file))}\nlimit=3\n')
         daemon = Daemon(bouncer, ["--config", config])
         peers = []
 
@@ -259,6 +260,13 @@ def configured_bouncer(server, client, bouncer):
             assert run.returncode == 0 and " 001 proxyprimary " in run.stdout, (run.stdout, run.stderr)
 
             daemon.close()
+            if backend == "sqlite":
+                db = sqlite3.connect(history_file)
+                try:
+                    snapshot, = db.execute("SELECT payload FROM blood_irc_history WHERE id=1").fetchone()
+                    assert any("after-reconnect" in item["line"] for item in json.loads(snapshot)["records"])
+                finally:
+                    db.close()
             daemon = Daemon(bouncer, ["--config", config])
             reader = attach("reader", "bob/primary:bob-private-test-token")
             persisted = replay(reader)
@@ -270,14 +278,15 @@ def configured_bouncer(server, client, bouncer):
             second.close()
             for peer in peers:
                 peer.close()
-    print("PASS configured TLS bouncer: shared networks, simultaneous users, auth isolation, fail-closed TLS, reconnect, offline/durable history")
+    print(f"PASS configured TLS bouncer ({backend}): shared networks, simultaneous users, auth isolation, fail-closed TLS, reconnect, offline/durable history")
 
 
 def main():
     assert len(sys.argv) >= 3, "runtime.py SERVER CLIENT [BOUNCER]"
     configured_server(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
     if len(sys.argv) > 3:
-        configured_bouncer(*(Path(arg).resolve() for arg in (sys.argv[1], sys.argv[2], sys.argv[3])))
+        for backend in ("file", "sqlite"):
+            configured_bouncer(*(Path(arg).resolve() for arg in sys.argv[1:4]), backend)
 
 
 if __name__ == "__main__":

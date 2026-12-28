@@ -3,59 +3,159 @@ namespace irc.apps.ircx
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let ok: Option<()> = try run()
-        if ok.is_some() { 0 } else { std.sys.Stdio.eprintln("XDCC download failed. Check arguments, credentials, offer and destination."); 1 }
+        if ok.is_some() { 0 } else { std.sys.Stdio.eprintln("XDCC failed. Check arguments, credentials, bot and destination. See ircx --help."); 1 }
     }
+}
+
+priv struct Options {
+    port: u16 = 0, nick: str = "blood-ircx", bot: str = "", channel: str = "",
+    list: bool = false, pack: u64 = 0, dest: str = "", progress: bool = false,
+}
+
+priv fn options(args: Vec<str>) -> Options fails { irc.Error } {
+    let out = Options {}
+    if args.len() == 5 && !args[0].starts_with("-") {
+        out.port = irc.config.port(args[0])?
+        out.nick = args[1].clone()
+        out.bot = args[2].clone()
+        out.pack = irc.dcc.uint(args[3])?
+        out.dest = args[4].clone()
+    } else {
+        let seen = Set.new<str>()
+        let at = 0u64
+        while at < args.len() {
+            let flag = args[at]
+            if !flag.starts_with("-") { fail irc.Error.InvalidConfig }
+            let key = flag[if flag.starts_with("--") { 2 } else { 1 }..flag.len()].clone()
+            if !seen.insert(key.clone()) { fail irc.Error.InvalidConfig }
+            at = at + 1
+            if key == "list" { out.list = true; continue }
+            if key == "progress" { out.progress = true; continue }
+            if at == args.len() { fail irc.Error.InvalidConfig }
+            let value = args[at]
+            match key {
+                "server" => {
+                    let server = irc.settings.endpoint(value)?
+                    if server.host != "127.0.0.1" { fail irc.Error.InvalidHost }
+                    out.port = server.port
+                },
+                "nick" => out.nick = value.clone(),
+                "channel" => out.channel = value.clone(),
+                "bot" => out.bot = value.clone(),
+                "pack" => { out.pack = irc.dcc.uint(value)?; if out.pack == 0 { fail irc.Error.InvalidConfig } },
+                "dest" => out.dest = value.clone(),
+                _ => fail irc.Error.InvalidConfig,
+            }
+            at = at + 1
+        }
+    }
+    if out.port == 0 || !irc.valid_nick(out.nick) || !irc.valid_nick(out.bot) { fail irc.Error.InvalidConfig }
+    if !out.channel.is_empty() && !irc.valid_channel(out.channel) { fail irc.Error.InvalidConfig }
+    if out.list {
+        if out.pack != 0 || !out.dest.is_empty() || out.progress { fail irc.Error.InvalidConfig }
+    } else if out.pack == 0 || out.dest.is_empty() { fail irc.Error.InvalidConfig }
+    out
+}
+
+/// Publish a completed file by adding a new link. Existing files are never replaced.
+priv fn save(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (temp, file) = std.sys.AtomicFile.create(path, 384)?.into_parts()
+    defer { let _ = try std.sys.Fs.remove_os(temp) }
+    let saved: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.write_all(file, bytes)?
+        std.sys.Fs.sync(file, .Stable)?
+    }
+    let closed = try std.sys.Fs.close(move file)
+    if saved is .Err(error) { fail error }
+    if closed is .Err(error) { fail error }
+    std.sys.Fs.link_os(temp, std.path.OsPath.from_str(path))?
 }
 
 priv fn run() needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Fs }
     fails { irc.Error, std.sys.IoError, std.os.Errno } {
     let args = std.os.args()
-    if args.len() != 5 || !irc.valid_nick(args[2]) { fail irc.Error.InvalidConfig }
-    let pack = irc.dcc.uint(args[3])?
-    if pack == 0 { fail irc.Error.InvalidConfig }
+    if args.len() == 1 && args[0] == "--help" {
+        std.sys.Stdio.eprintln("ircx PORT NICK BOT PACK FILE")
+        std.sys.Stdio.eprintln("ircx --server 127.0.0.1:PORT --bot BOT [--nick NICK] [--channel #room] (--list | --pack N --dest FILE [--progress])")
+        return
+    }
+    let opts = options(args)?
     let password = std.sys.Env.var("IRC_PASSWORD") ?? ""
     if !irc.config.valid_token(password) { fail irc.Error.InvalidConfig }
-    let started = irc.client.start(irc.client.Config { nick: args[1].clone(), user: args[1].clone(), real_name: args[1].clone(), password })?
-    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(irc.config.port(args[0])?), .Some(std.os.Timespec { sec: 2, nsec: 0 }))?
+    let started = irc.client.start(irc.client.Config { nick: opts.nick.clone(), user: opts.nick.clone(), real_name: opts.nick.clone(), password })?
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(opts.port), .Some(std.os.Timespec { sec: 2, nsec: 0 }))?
     let connection = irc.transport.open(move fd)?
     defer irc.transport.close(move connection)
     for line in started.send { connection.queue(line)? }
     let state = started.state.clone()
     let requested = false
+    let joining = false
+    let listed = Set.new<u64>()
+    let last_pack = 0u64
     let start = std.sys.Clock.now()
     while std.sys.Clock.now() - start < 30000000000 {
+        if !listed.is_empty() && std.sys.Clock.now() - last_pack >= 2000000000 { return }
         connection.flush()?
         let received = connection.receive()?
-        if received.eof { fail irc.Error.Closed }
+        if received.eof { if !listed.is_empty() { return }; fail irc.Error.Closed }
         for raw in received.lines {
             let result = irc.client.receive(state, raw)?
             state = result.state.clone()
             for line in result.send { connection.queue(line)? }
             if state.phase == .Closed { fail irc.Error.Closed }
-            if state.phase == .Ready && !requested {
-                connection.queue(irc.line("PRIVMSG", [args[2].clone(), irc.xdcc.request(pack)])?)?
-                requested = true
-            }
             let msg = irc.read(raw)?
-            let from_bot = match msg.prefix { .Some(source) => irc.key(source.nick) == irc.key(args[2]), .None => false }
-            if requested && from_bot && msg.command == "PRIVMSG" && irc.key(msg.param(0)) == irc.key(state.nick) {
-                let ctcp: Option<irc.ctcp.Command> = try irc.ctcp.decode(msg.trailing())
-                if ctcp is .Some(command) {
-                    if command.command == "DCC" && command.args.starts_with("SEND ") {
-                        let offer = irc.dcc.parse_send(command.args[5..command.args.len()])?
-                        if offer.host != "127.0.0.1" && offer.host != "::1" { fail irc.Error.InvalidHost }
-                        let payload = irc.dcc.download(offer, 67108864, 60000000000)?
-                        let file = std.sys.Fs.open(args[4], .CreateNew)?
-                        defer { let _ = try std.sys.Fs.close(move file) }
-                        std.sys.Fs.write_all(file, payload)?
-                        std.sys.Fs.sync(file, .Stable)?
-                        std.sys.Stdio.write_out(std.bytes.of_str("SAVED ${payload.len()} bytes\n"))?
-                        return
-                    }
+            let source = match msg.prefix { .Some(prefix) => irc.key(prefix.nick), .None => "" }
+            if state.phase == .Ready && !requested {
+                if !opts.channel.is_empty() {
+                    if !joining { connection.queue(irc.line("JOIN", [opts.channel.clone()])?)?; joining = true }
+                    if msg.command != "JOIN" || source != irc.key(state.nick) || irc.key(msg.param(0)) != irc.key(opts.channel) { continue }
                 }
+                let request = if opts.list { "XDCC LIST" } else { irc.xdcc.request(opts.pack) }
+                connection.queue(irc.line("PRIVMSG", [opts.bot.clone(), request])?)?
+                requested = true
+                continue
+            }
+            if !requested || source != irc.key(opts.bot) || irc.key(msg.param(0)) != irc.key(state.nick) { continue }
+            if opts.list {
+                if msg.command != "NOTICE" { continue }
+                let pack: Option<irc.xdcc.Pack> = try irc.xdcc.parse_pack(msg.trailing())
+                if pack is .Some(item) {
+                    if item.number == 0 || !listed.insert(item.number) { continue }
+                    if listed.len() > 4096 { fail irc.Error.InvalidLimit }
+                    last_pack = std.sys.Clock.now()
+                    let size = if item.size is .Some(n) { irc.xdcc.format_size(n) } else { "?" }
+                    std.sys.Stdio.write_out(std.bytes.of_str("#${item.number} ${item.gets}x [${size}] ${std.json.encode(item.filename)}\n"))?
+                } else if msg.trailing().starts_with("Packs: 0 ") { return }
+                continue
+            }
+            if msg.command != "PRIVMSG" { continue }
+            let ctcp: Option<irc.ctcp.Command> = try irc.ctcp.decode(msg.trailing())
+            if ctcp is .Some(command) {
+                if command.command != "DCC" || !command.args.starts_with("SEND ") { continue }
+                let offer = irc.dcc.parse_send(command.args[5..command.args.len()])?
+                if offer.host != "127.0.0.1" && offer.host != "::1" { fail irc.Error.InvalidHost }
+                let reported = 0u64
+                let payload = irc.dcc.download_with_progress(offer, 67108864, 60000000000, { (done: u64, total: u64) -> bool =>
+                    if opts.progress && (done == total || done - reported >= 1048576) {
+                        std.sys.Stdio.eprintln("Received ${done}/${total} bytes")
+                        reported = done
+                    }
+                    true
+                })?
+                save(opts.dest, payload)?
+                std.sys.Stdio.write_out(std.bytes.of_str("SAVED ${payload.len()} bytes\n"))?
+                return
             }
         }
         std.sys.Clock.sleep(std.time.Duration { ns: 5000000 })
     }
-    fail std.sys.IoError { kind: .TimedOut, path: "XDCC offer" }
+    fail std.sys.IoError { kind: .TimedOut, path: "XDCC response" }
+}
+
+test "XDCC arguments keep direct downloads local and listing read-only" {
+    let opts = options(["--server", "127.0.0.1:6667", "--bot", "archive", "--list"])?
+    assert opts.list && opts.port == 6667 && opts.dest.is_empty()
+    assert (try options(["--server", "example.test:6667", "--bot", "archive", "--list"])).is_err()
+    assert (try options(["--server", "127.0.0.1:6667", "--bot", "archive", "--list", "--pack", "1"])).is_err()
+    assert (try options(["--server", "127.0.0.1:6667", "--bot", "archive", "--list", "--dest", "file"])).is_err()
 }

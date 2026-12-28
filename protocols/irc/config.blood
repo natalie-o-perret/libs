@@ -50,3 +50,26 @@ pub fn port(text: str) -> u16 fails { irc.Error } {
     if n > 65535 { fail irc.Error.InvalidPort }
     n.to_u16()
 }
+
+/// SASL PLAIN uses an exact account name. A shared server token is never an identity.
+pub fn verify_plain(config: Credentials, authzid: str, user: str, password: str) -> Option<str> {
+    if !valid_account(user) || !authzid.is_empty() && authzid != user { return .None }
+    let .Accounts(records) = config else { return .None }
+    let supplied = records.get(user) ?? ""
+    if supplied.is_empty() || !std.crypto.ct_eq(std.bytes.of_str(supplied), std.bytes.of_str(password)) { return .None }
+    .Some(user.clone())
+}
+
+/// Only named accounts can be operators. Never reuse any account token for OPER.
+pub fn operators(auth: Credentials, text: str) -> Credentials fails { irc.Error } {
+    let .Accounts(users) = auth else { fail irc.Error.InvalidConfig }
+    let records = accounts(text)?
+    let .Accounts(entries) = records else { fail irc.Error.InvalidConfig }
+    for name in entries.keys_view() {
+        if !users.contains(name) { fail irc.Error.InvalidConfig }
+        for user in users.keys_view() {
+            if entries.lookup(name) == users.lookup(user) { fail irc.Error.InvalidConfig }
+        }
+    }
+    records
+}

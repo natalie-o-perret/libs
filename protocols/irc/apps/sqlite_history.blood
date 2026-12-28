@@ -1,0 +1,91 @@
+namespace irc.apps.archive
+
+/// One validated snapshot per database keeps retention, network keys and IDs
+/// consistent with the file backend. The sibling lock prevents stale writers.
+pub linear struct Database { priv lock: std.os.Fd, priv path: str, data: irc.history.Store }
+
+pub fn Database.open(path: str, limit: u64) -> Database needs { std.sys.Fs } fails { irc.Error, std.sys.IoError } {
+    if path.is_empty() || path.contains("\0") || path == ":memory:" || path.starts_with("file:") || limit > 10000 { fail irc.Error.InvalidConfig }
+    let database = {
+        let lock = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("${path}.lock"), .ReadWriteCreateNoFollow, 384)?
+        errdefer { let _ = try std.sys.Fs.close(move lock) }
+        std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 384)?
+        std.sys.Fs.close(move fd)?
+        let payload = try {
+            provide { sql.sqlite.Open(path, .{}) } {
+                sql.exec_script("CREATE TABLE IF NOT EXISTS blood_irc_history (id INTEGER PRIMARY KEY CHECK(id = 1), payload TEXT NOT NULL)")?
+                sql.scalar_opt<str>("SELECT CASE WHEN length(CAST(payload AS BLOB)) > 67108864 THEN '' ELSE payload END FROM blood_irc_history WHERE id = 1", [])?
+            }
+        } catch { _ => fail irc.Error.HistoryCorrupt }
+        let data = irc.history.Store { limit }
+        if payload is .Some(raw) {
+            data = try { std.json.decode<irc.history.Store>(raw)? } catch { std.json.Bad { .. } => fail irc.Error.HistoryCorrupt }
+            data.validate()?
+        }
+        Database { lock: move lock, path: path.clone(), data: move data }
+    }
+    errdefer { let _ = database.close() }
+    if database.data.limit != limit {
+        let resized = database.data.clone()
+        resized.resize(limit)?
+        database.save(resized)?
+    }
+    database
+}
+
+pub fn Database.save(mut database: Database, data: irc.history.Store) needs { std.sys.Fs } fails { irc.Error } {
+    data.validate()?
+    let encoded = std.json.encode(data)
+    if encoded.len() > 67108864 { fail irc.Error.InvalidLimit }
+    try {
+        provide { sql.sqlite.Open(database.path, .{}) } {
+            let _ = sql.exec("INSERT OR REPLACE INTO blood_irc_history (id, payload) VALUES (1, ?)", [sql.text(encoded)])?
+        }
+    } catch { _ => fail irc.Error.HistoryCorrupt }
+    database.data = data.clone()
+}
+
+pub fn Database.close(move database: Database) -> bool needs { std.sys.Fs } {
+    let Database { lock, .. } = move database
+    try { std.sys.Fs.close(move lock)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+test "SQLite history locks, resizes durably, and rejects corrupt snapshots" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("irc-sqlite")?
+        defer temp.close()?
+        let path = temp.join("history.sqlite")?
+        {
+            let database = Database.open(path, 2)?
+            defer database.close()
+            let other: Option<Database> = try Database.open(path, 2)
+            assert other.is_none()
+            if move other is .Some(extra) { extra.close() }
+            let data = database.data.clone()
+            for i in 0..3 {
+                let _ = data.append("network", "#Room", "2026-12-25T12:00:0${i}.000Z", irc.read(":alice!u@h PRIVMSG #Room message${i}")?)?
+            }
+            database.save(data)?
+            assert (std.sys.Fs.stat(path)?.mode & 63) == 0
+        }
+        {
+            let smaller = Database.open(path, 1)?
+            defer smaller.close()
+            assert smaller.data.records.len() == 1 && smaller.data.next_id == 4
+            assert smaller.data.entries("network", "#ROOM")?[0].msg.trailing() == "message2"
+        }
+        {
+            let larger = Database.open(path, 10)?
+            defer larger.close()
+            assert larger.data.records.len() == 1 && larger.data.limit == 10
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            let _ = sql.exec("UPDATE blood_irc_history SET payload = ?", [sql.text("{truncated")])?
+        }
+        let corrupt: Option<Database> = try Database.open(path, 2)
+        assert corrupt.is_none()
+        if move corrupt is .Some(extra) { extra.close() }
+        assert std.sys.Fs.exists(path)?
+    }
+}

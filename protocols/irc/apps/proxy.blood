@@ -154,11 +154,22 @@ priv fn front(mut peer: Peer, mut networks: Vec<Network>, config: irc.settings.B
             if !networks[index].connections.is_empty() { networks[index].connections[0].queue(irc.format(outgoing))? }
             continue
         }
+        peer.session.secure = peer.connection.secure()
         let before = peer.session.phase
         let result = irc.server.receive(peer.session, raw)?
         if result.auth is .Verify(password) {
             peer.network = authenticate(config, password)
             result = irc.server.authorise(result.state, peer.network.is_some())?
+        }
+        if result.auth is .VerifyPlain { authzid, user, password } {
+            let identity = user.split("/")
+            let account: Option<str> = .None
+            peer.network = .None
+            if (authzid.is_empty() || authzid == user) && !user.contains(":") && !identity.is_empty() && irc.config.valid_account(identity[0]) {
+                peer.network = authenticate(config, "${user}:${password}")
+                if peer.network.is_some() { account = .Some(identity[0].clone()) }
+            }
+            result = irc.server.authorise_sasl(result.state, account)?
         }
         peer.session = result.state.clone()
         if before != .Ready && peer.session.phase == .Ready {
@@ -226,8 +237,13 @@ pub fn run(config: irc.settings.Bouncer)
     if !config.tls_listen.is_empty() { identities.push_linear(irc.transport.server_config(config.tls_cert, config.tls_key)?) }
     let archives = Vec.new_linear<irc.history.Database>()
     defer { Vec.drain_with(move archives) { move archive => { let _ = archive.close() } } }
+    let sqlite = Vec.new_linear<irc.apps.archive.Database>()
+    defer { Vec.drain_with(move sqlite) { move archive => { let _ = archive.close() } } }
     let store = irc.history.Store { limit: config.history_limit }
-    if !config.history_file.is_empty() {
+    if config.history_sqlite {
+        let archive = irc.apps.archive.Database.open(config.history_file, config.history_limit)?
+        store = archive.data.clone(); sqlite.push_linear(move archive)
+    } else if !config.history_file.is_empty() {
         let archive = irc.history.Database.open(config.history_file, config.history_limit)?
         store = archive.data.clone(); archives.push_linear(move archive)
     }
@@ -268,6 +284,7 @@ pub fn run(config: irc.settings.Bouncer)
             if networks[i].connections.is_empty() { continue }
             let received: Option<Vec<str>> = try upstream(mut networks[i], mut store)
             for archive in mut archives { if archive.data != store { archive.save(store)? } }
+            for archive in mut sqlite { if archive.data != store { archive.save(store)? } }
             if received is .Some(lines) {
                 for peer in mut peers {
                     if peer.network == .Some(i) && peer.session.phase == .Ready && !peer.closing {
@@ -302,7 +319,9 @@ pub fn run(config: irc.settings.Bouncer)
                 else {
                     let connection = if listener.secure { irc.transport.open_server(move fd, identities[0])? } else { irc.transport.open(move fd)? }
                     let now = std.sys.Clock.now()
-                    peers.push_linear(Peer { connection: move connection, session: irc.server.State { server: "bouncer.local", advertised: capabilities() }, accepted: now, active: now })
+                    let supported = capabilities()
+                    if listener.secure { supported.insert("sasl", "PLAIN") }
+                    peers.push_linear(Peer { connection: move connection, session: irc.server.State { server: "bouncer.local", advertised: move supported }, accepted: now, active: now })
                 }
             }
         }

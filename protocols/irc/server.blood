@@ -61,6 +61,7 @@ pub fn receive(state: State, raw: str) -> Output fails { irc.Error } {
         "CAP" => return cap(state, msg.params)?,
         "AUTHENTICATE" => return authenticate(state, msg.params)?,
         "PASS" | "USER" if state.phase == .Ready => out.send.push(reply(state, "462", ["Already registered"])?),
+        "PASS" if state.sasl_pending || !state.account.is_empty() => out.send.push(reply(state, "462", ["Authentication already in progress or complete"])?),
         "PASS" => {
             if msg.params.len() != 1 || state.auth == .Pending { fail irc.Error.InvalidLine }
             out.state.auth = .Pending
