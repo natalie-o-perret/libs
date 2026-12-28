@@ -37,10 +37,10 @@ jobs:
         include:
           - {module: functionalish, id: functionalish, go-versions: '["1.27","stable"]', coverage: 80}
           - {module: data, id: data, go-versions: '["1.25","1.26","stable"]', coverage: 80}
-          - {module: sql, id: sql, go-versions: '["1.27","stable"]', coverage: 0}
-          - {module: protocols/ftp, id: protocols-ftp, go-versions: '["1.24","1.26","stable"]', coverage: 0}
+          - {module: sql, id: sql, go-versions: '["1.27","stable"]', coverage: 80}
+          - {module: protocols/ftp, id: protocols-ftp, go-versions: '["1.24","1.26","stable"]', coverage: 20}
           - {module: protocols/irc, id: protocols-irc, go-versions: '["1.26","stable"]', coverage: 35}
-          - {module: protocols/sftp, id: protocols-sftp, go-versions: '["1.26","stable"]', coverage: 0}
+          - {module: protocols/sftp, id: protocols-sftp, go-versions: '["1.26","stable"]', coverage: 45}
           - {module: protocols/torrent, id: protocols-torrent, go-versions: '["1.26","stable"]', coverage: 80}
     uses: natalie-o-perret/.github/.github/workflows/reusable-build-test-go.yml@main
     with:
@@ -50,6 +50,27 @@ jobs:
       working-directory: ${{ matrix.module }}
       coverage-artifact-name: coverage-${{ matrix.id }}
       cache-dependency-path: ${{ matrix.module }}/go.sum
+
+  chat:
+    name: IRC terminal and bouncer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GOWORK: "off"
+      GOFLAGS: "-race"
+      GORACE: "halt_on_error=1 atexit_sleep_ms=0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: protocols/irc/go.mod
+          cache-dependency-path: protocols/irc/go.sum
+      - working-directory: protocols/irc
+        run: |
+          make bins
+          python3 integration/chat.py
 
   codeql:
     name: codeql (${{ matrix.module }})
@@ -83,12 +104,13 @@ jobs:
   required:
     name: ci
     if: always()
-    needs: [lint, test, codeql, lint-commits, lint-json, lint-markdown, lint-yaml]
+    needs: [lint, test, chat, codeql, lint-commits, lint-json, lint-markdown, lint-yaml]
     runs-on: ubuntu-latest
     steps:
       - env:
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
+          CHAT: ${{ needs.chat.result }}
           CODEQL: ${{ needs.codeql.result }}
           COMMITS: ${{ needs.lint-commits.result }}
           JSON: ${{ needs.lint-json.result }}
@@ -97,6 +119,7 @@ jobs:
         run: |
           test "$LINT" = success
           test "$TEST" = success
+          test "$CHAT" = success
           test "$CODEQL" = success
           test "$COMMITS" = success || test "$COMMITS" = skipped
           test "$JSON" = success
