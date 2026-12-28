@@ -97,12 +97,18 @@
                            (loop []
                              (when-not @(:closed? peer)
                                (let [item (.take ^ArrayBlockingQueue (:queue peer))]
-                                 (if (= ::close item) (.flush out)
-                                     (let [[bytes written!] item]
-                                       (.write out ^bytes bytes)
-                                       (.flush out)
-                                       (when written! (written!))
-                                       (recur)))))))
+                                 (if (= ::close item)
+                                   (do
+                                     (.flush out)
+                                     ;; A full JSSE close can send user_canceled first.
+                                     ;; Send close_notify on its own after flushing QUIT.
+                                     (when (instance? SSLSocket socket)
+                                       (.shutdownOutput socket)))
+                                   (let [[bytes written!] item]
+                                     (.write out ^bytes bytes)
+                                     (.flush out)
+                                     (when written! (written!))
+                                     (recur)))))))
                          (catch InterruptedException _)
                          (catch Exception e (reset! (:write-error peer) e))
                          (finally (close-peer! peer))))))
