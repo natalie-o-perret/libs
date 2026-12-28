@@ -136,10 +136,16 @@ jobs:
         with:
           version: 0.17.0
       - name: Build native IRC apps with TLS
+        timeout-minutes: 30
         env:
           RUSTUP_TOOLCHAIN: "1.97.1"
         run: |
           rustup toolchain install 1.97.1 --profile minimal --target "${{ matrix.target }}" --component llvm-tools-preview
+          # Avoid basic-cli's whole-program link on the Intel macOS runner.
+          # These are test binaries. Keep the release profile and all TLS tests.
+          if [[ "${{ matrix.sdk }}" == x64mac ]]; then
+            export CARGO_PROFILE_RELEASE_LTO=off
+          fi
           bash protocols/irc/native/build.sh
       - name: Test mutual TLS, refused connections and simultaneous clients
         timeout-minutes: 3
