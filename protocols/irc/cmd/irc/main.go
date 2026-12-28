@@ -3,7 +3,7 @@ package main
 
 import (
 	"bufio"
-	"crypto/tls"
+
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/natalie-o-perret/go-libs/protocols/irc/client"
+	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/transport"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
 )
 
@@ -25,12 +26,16 @@ func main() {
 	nick := flag.String("nick", "gopher", "nickname")
 	channel := flag.String("channel", "", "channel to join on welcome")
 	secure := flag.Bool("tls", false, "use TLS with certificate verification")
+	ca := flag.String("ca-file", "", "PEM trust bundle for a private TLS server or bouncer")
 	flag.Parse()
 	cfg := client.Config{Addr: *addr, Nick: *nick, User: *nick, RealName: *nick, Password: os.Getenv("IRC_PASSWORD"),
 		DisableDefaultCaps: true, RequestedCaps: []string{irc.CapServerTime}}
-	if *secure {
-		cfg.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
+	tlsConfig, err := transport.ClientTLS(*secure, *ca)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "irc:", err)
+		os.Exit(1)
 	}
+	cfg.TLS = tlsConfig
 	if err := run(cfg, *channel, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "irc:", err)
 		os.Exit(1)

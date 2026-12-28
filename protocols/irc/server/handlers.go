@@ -304,7 +304,8 @@ func (srv *Server) tryRegister(s *Session) {
 	for len(tokens) > 0 {
 		batch := tokens
 		if len(batch) > 13 {
-			batch = tokens[:13]
+			// Keep the trailing description from overwriting the next batch.
+			batch = tokens[:13:13]
 		}
 		tokens = tokens[len(batch):]
 		params := append(batch, "are supported by this server")

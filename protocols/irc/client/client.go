@@ -338,9 +338,12 @@ func (c *Client) handlePing(_ *Client, msg *irc.Message) {
 }
 
 func (c *Client) handleNickChange(_ *Client, msg *irc.Message) {
-	if msg.Prefix != nil && msg.Prefix.Nick == c.Nick() && len(msg.Params) > 0 {
+	if msg.Prefix != nil && strings.EqualFold(msg.Prefix.Nick, c.Nick()) && len(msg.Params) > 0 {
 		c.mu.Lock()
 		c.nick = msg.Params[0]
+		if c.cfg.AutoReconnect {
+			c.cfg.Nick = c.nick
+		}
 		c.mu.Unlock()
 	}
 }
