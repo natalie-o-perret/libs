@@ -1,0 +1,28 @@
+---
+name: Go releases
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - "go/**"
+      - ".github/workflows/go-release.yml"
+      - ".github/scripts/go/release.sh"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Tag changed Go modules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash .github/scripts/go/release.sh
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

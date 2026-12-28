@@ -1,0 +1,176 @@
+---
+name: Go CI
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - "go/**"
+      - ".github/workflows/go-*.yml"
+      - ".github/scripts/go/**"
+      - ".github/dependabot.yml"
+      - ".github/ISSUE_TEMPLATE/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "go/**"
+      - ".github/workflows/go-*.yml"
+      - ".github/scripts/go/**"
+      - ".github/dependabot.yml"
+      - ".github/ISSUE_TEMPLATE/**"
+  schedule:
+    - cron: "23 3 * * 1" # codeql, every Monday 03:23 UTC
+
+permissions:
+  actions: read
+  contents: read
+  packages: read
+  pull-requests: read
+  security-events: write
+
+jobs:
+  lint:
+    name: lint (${{ matrix.module }})
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [functionalish, data, sql, api-docs, protocols/ftp, protocols/irc, protocols/sftp, protocols/torrent]
+    uses: natalie-o-perret/.github/.github/workflows/reusable-lint-files-go.yml@main
+    with:
+      go-version-file: go/${{ matrix.module }}/go.mod
+      working-directory: go/${{ matrix.module }}
+      cache-dependency-path: go/${{ matrix.module }}/go.sum
+
+  test:
+    name: test (${{ matrix.module }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {module: functionalish, id: functionalish, go-versions: '["1.27","stable"]', coverage: 80}
+          - {module: data, id: data, go-versions: '["1.25","1.26","stable"]', coverage: 80}
+          - {module: sql, id: sql, go-versions: '["1.27","stable"]', coverage: 80}
+          - {module: protocols/ftp, id: protocols-ftp, go-versions: '["1.24","1.26","stable"]', coverage: 20}
+          - {module: protocols/irc, id: protocols-irc, go-versions: '["1.26","stable"]', coverage: 35}
+          - {module: protocols/sftp, id: protocols-sftp, go-versions: '["1.26","stable"]', coverage: 45}
+          - {module: protocols/torrent, id: protocols-torrent, go-versions: '["1.26","stable"]', coverage: 80}
+    uses: natalie-o-perret/.github/.github/workflows/reusable-build-test-go.yml@main
+    with:
+      go-versions: ${{ matrix.go-versions }}
+      go-version-latest: stable
+      coverage-threshold: ${{ matrix.coverage }}
+      working-directory: go/${{ matrix.module }}
+      coverage-artifact-name: coverage-${{ matrix.id }}
+      cache-dependency-path: go/${{ matrix.module }}/go.sum
+
+  chat:
+    name: IRC terminal and bouncer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GOWORK: "off"
+      GOFLAGS: "-race"
+      GORACE: "halt_on_error=1 atexit_sleep_ms=0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/protocols/irc/go.mod
+          cache-dependency-path: go/protocols/irc/go.sum
+      - name: Compile FTP, FTPS and SFTP examples
+        run: python3 .github/scripts/go/check-transfer-examples.py
+      - working-directory: go/protocols/irc
+        run: |
+          make bins
+          python3 integration/chat.py
+
+  codeql:
+    name: codeql (${{ matrix.module }})
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [functionalish, data, sql, api-docs, protocols/ftp, protocols/irc, protocols/sftp, protocols/torrent]
+    uses: natalie-o-perret/.github/.github/workflows/reusable-codeql.yml@main
+    with:
+      language: go
+      go-version-file: go/${{ matrix.module }}/go.mod
+      working-directory: go/${{ matrix.module }}
+      cache-dependency-path: go/${{ matrix.module }}/go.sum
+      category: /language:go/${{ matrix.module }}
+
+  lint-commits:
+    if: github.event_name == 'pull_request'
+    uses: natalie-o-perret/.github/.github/workflows/reusable-lint-commits-conventional.yml@main
+    permissions:
+      pull-requests: read
+
+  # The shared file linters scan the entire checkout. Keep these checks
+  # local to Go and the repository metadata maintained by this workflow.
+  lint-files:
+    name: Go JSON, Markdown and YAML
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /go/
+            /.github/workflows/go-*.yml
+            /.github/scripts/go/
+            /.github/ISSUE_TEMPLATE/
+            /.github/dependabot.yml
+      - name: Validate JSON
+        shell: bash
+        run: |
+          find go -type f -name '*.json' -print0 | while IFS= read -r -d '' file; do
+            python3 -m json.tool "$file" > /dev/null
+          done
+      - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: |
+            go/**/*.md
+            .github/ISSUE_TEMPLATE/*.md
+      - uses: ibiqlik/action-yamllint@2576378a8e339169678f9939646ee3ee325e845c # v3
+        with:
+          config_data: |
+            extends: default
+            rules:
+              comments:
+                min-spaces-from-content: 1
+              document-start: disable
+              empty-lines:
+                max-end: 1
+              line-length: disable
+              truthy:
+                allowed-values: ["true", "false", "on"]
+          file_or_dir: .
+          strict: true
+      - uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+        with:
+          version: 1.7.12
+          pyflakes: false
+
+  required:
+    name: Go checks
+    if: always()
+    needs: [lint, test, chat, codeql, lint-commits, lint-files]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          CHAT: ${{ needs.chat.result }}
+          CODEQL: ${{ needs.codeql.result }}
+          COMMITS: ${{ needs.lint-commits.result }}
+          FILES: ${{ needs.lint-files.result }}
+        run: |
+          test "$LINT" = success
+          test "$TEST" = success
+          test "$CHAT" = success
+          test "$CODEQL" = success
+          test "$COMMITS" = success || test "$COMMITS" = skipped
+          test "$FILES" = success

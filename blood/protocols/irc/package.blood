@@ -1,0 +1,12 @@
+Package {
+    name: "irc"
+    deps: [Dep { name: "toml", source: .Blood }]
+    ffi: Ffi {
+        symbols: ["blood_irc_tls_*"]
+        common: Link {
+            c_sources: ["openssl.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror"]
+            libs: ["ssl", "crypto"]
+        }
+    }
+}

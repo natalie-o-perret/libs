@@ -1,0 +1,217 @@
+namespace irc.transport
+
+pub struct Decoder { pending: Vec<u8> = [] }
+
+/// A split UTF-8 code point is retained as bytes until the complete line arrives.
+pub fn Decoder.feed(mut decoder: Decoder, bytes: [u8]) -> Vec<str> fails { irc.Error } {
+    let lines: Vec<str> = []
+    for byte in bytes {
+        decoder.pending.push(byte)
+        if decoder.pending.len() > 4608 { fail irc.Error.LineTooLong }
+        if byte == 10 {
+            let raw = try { std.text.from_utf8(decoder.pending)? } catch { std.Malformed { .. } => fail irc.Error.InvalidLine }
+            let _ = irc.read(raw)?
+            let end = if raw.ends_with("\r\n") { raw.len() - 2 } else { raw.len() - 1 }
+            lines.push(raw[0..end].clone())
+            decoder.pending.clear()
+        }
+    }
+    lines
+}
+
+/// The native ABI stays private. Raw OpenSSL handles never cross this namespace.
+pub extern service OpenSSL {
+    priv fn server(cert: [u8], key: [u8], ca: [u8]) -> u64 = "blood_irc_tls_server"
+    priv fn server_free(handle: u64) = "blood_irc_tls_server_free"
+    priv fn accept(server: u64, fd: i32) -> u64 = "blood_irc_tls_accept"
+    priv fn connect(fd: i32, host: [u8], ca: [u8], cert: [u8], key: [u8], now: i64) -> u64 = "blood_irc_tls_connect"
+    priv fn handshake(handle: u64) -> i32 = "blood_irc_tls_handshake"
+    priv fn write(handle: u64, data: [u8]) -> i32 = "blood_irc_tls_write"
+    priv fn read(handle: u64, mut data: [u8]) -> i32 = "blood_irc_tls_read"
+    priv fn close(handle: u64, notify: i32) = "blood_irc_tls_close"
+}
+
+pub linear struct ServerConfig { priv handle: u64 }
+pub struct ClientConfig { priv host: str, priv ca: str, priv cert: str, priv key: str }
+
+priv linear struct Socket {
+    fd: std.os.Fd, tls: u64 = 0, pending: bool = false, started: u64 = 0,
+    failed: bool = false, retry: u64 = 0,
+}
+
+pub linear struct Connection {
+    priv socket: Socket, decoder: Decoder = Decoder {},
+    tx: std.bytes.Bytes = std.bytes.Bytes.new(), offset: u64 = 0, write_started: u64 = 0,
+}
+pub struct Received { lines: Vec<str> = [], eof: bool = false }
+
+pub fn open(move fd: std.os.Fd) -> Connection needs { std.sys.Net } fails { std.sys.IoError } {
+    errdefer { let _ = try std.sys.Net.close(move fd) }
+    std.sys.Net.set_nonblocking(fd, true)?
+    Connection { socket: Socket { fd: move fd } }
+}
+
+pub fn listen(address: str) -> std.os.Fd needs { std.sys.Net } fails { irc.Error, std.sys.IoError } {
+    let fd = std.sys.Net.listen(irc.settings.address(address)?, std.sys.ListenOptions {})?
+    errdefer { let _ = close_fd(move fd) }
+    std.sys.Net.set_nonblocking(fd, true)?
+    fd
+}
+
+pub fn close_fd(move fd: std.os.Fd) -> bool needs { std.sys.Net } {
+    try { std.sys.Net.close(move fd)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn close(move connection: Connection) -> bool needs { OpenSSL, std.sys.Net } {
+    let Connection { socket, .. } = move connection
+    let Socket { fd, tls, pending, failed, retry, .. } = move socket
+    if tls != 0 {
+        OpenSSL.close(tls, if pending || failed || retry != 0 { 0 } else { 1 })
+    }
+    close_fd(move fd)
+}
+
+pub fn ServerConfig.close(move server: ServerConfig) needs { OpenSSL } {
+    let ServerConfig { handle } = move server
+    OpenSSL.server_free(handle)
+}
+
+pub fn server_config(cert_file: str, key_file: str, client_ca: str = "") -> ServerConfig
+    needs { OpenSSL, std.sys.Fs } fails { irc.Error } {
+    let handle = OpenSSL.server(cert_file, key_file, client_ca)
+    if handle == 0 { fail irc.Error.InvalidConfig }
+    ServerConfig { handle }
+}
+
+pub fn client_config(host: str, ca_file: str, cert: str = "", key: str = "") -> ClientConfig fails { irc.Error } {
+    if host.is_empty() || host.len() > 253 || host.starts_with(".") || host.contains("*") || host.contains(" ") || !irc.safe(host) {
+        fail irc.Error.InvalidHost
+    }
+    if cert.is_empty() != key.is_empty() { fail irc.Error.InvalidConfig }
+    ClientConfig { host: host.clone(), ca: ca_file.clone(), cert: cert.clone(), key: key.clone() }
+}
+
+pub fn open_client(move fd: std.os.Fd, config: ClientConfig) -> Connection
+    needs { OpenSSL, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.TlsRoots } fails { std.sys.IoError } {
+    errdefer { let _ = close_fd(move fd) }
+    std.sys.Net.set_nonblocking(fd, true)?
+    let handle = OpenSSL.connect(fd.borrow().raw_fd(), config.host, config.ca, config.cert, config.key, std.sys.Clock.wall().ns / 1000000000)
+    if handle == 0 { fail std.sys.IoError { kind: .Denied, path: "TLS client configuration" } }
+    Connection { socket: Socket { fd: move fd, tls: handle, pending: true, started: std.sys.Clock.now() } }
+}
+
+pub fn open_server(move fd: std.os.Fd, server: ServerConfig) -> Connection
+    needs { OpenSSL, std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    errdefer { let _ = close_fd(move fd) }
+    std.sys.Net.set_nonblocking(fd, true)?
+    let handle = OpenSSL.accept(server.handle, fd.borrow().raw_fd())
+    if handle == 0 { fail std.sys.IoError { kind: .Denied, path: "TLS server configuration" } }
+    Connection { socket: Socket { fd: move fd, tls: handle, pending: true, started: std.sys.Clock.now() } }
+}
+
+pub fn connect(config: irc.settings.Client) -> Connection
+    needs { OpenSSL, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Dns, std.sys.TlsRoots }
+    fails { irc.Error, std.sys.IoError, std.sys.DnsError } {
+    let target = irc.settings.endpoint(config.server)?
+    if !config.tls { irc.settings.require_loopback(config.server)? }
+    let secured: Option<ClientConfig> = if config.tls {
+        .Some(client_config(if config.server_name.is_empty() { target.host.clone() } else { config.server_name.clone() },
+            config.ca_file, config.tls_cert_file, config.tls_key_file)?)
+    } else { .None }
+    let addresses = irc.settings.resolve(config.server)?
+    let last = std.sys.IoError { kind: .NotFound, path: "IRC endpoint" }
+    for address in addresses {
+        let attempted = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 2, nsec: 0 }))
+        match move attempted {
+            .Ok(fd) => if secured is .Some(cfg) { return open_client(move fd, cfg)? } else { return open(move fd)? },
+            .Err(error) => last = error.clone(),
+        }
+    }
+    fail last
+}
+
+pub fn Connection.established(connection: Connection) -> bool { !connection.socket.pending && !connection.socket.failed }
+pub fn Connection.secure(connection: Connection) -> bool { connection.established() && connection.socket.tls != 0 }
+pub fn Connection.drained(connection: Connection) -> bool { connection.tx.is_empty() && connection.established() }
+
+priv fn handshake(mut connection: Connection) needs { OpenSSL, std.sys.Clock } fails { std.sys.IoError } {
+    if connection.socket.failed { fail std.sys.IoError { kind: .Denied, path: "TLS closed" } }
+    if !connection.socket.pending { return }
+    if std.sys.Clock.now() - connection.socket.started >= 10000000000 {
+        connection.socket.failed = true
+        fail std.sys.IoError { kind: .TimedOut, path: "TLS handshake" }
+    }
+    let result = OpenSSL.handshake(connection.socket.tls)
+    if result < 0 {
+        connection.socket.failed = true
+        fail std.sys.IoError { kind: .Denied, path: "TLS handshake verification failed" }
+    }
+    if result == 1 { connection.socket.pending = false; connection.write_started = std.sys.Clock.now() }
+}
+
+pub fn Connection.queue(mut connection: Connection, line: str) needs { std.sys.Clock } fails { irc.Error } {
+    if !irc.safe(line) { fail irc.Error.InvalidLine }
+    let _ = irc.read(line)?
+    if connection.tx.len() - connection.offset + line.len() + 2 > 65536 { fail irc.Error.InvalidLimit }
+    if connection.offset > 0 {
+        let next = std.bytes.Bytes.new()
+        next.push_bytes(connection.tx.view_of()[connection.offset..connection.tx.len()])
+        connection.tx = move next
+        connection.offset = 0
+    }
+    if connection.drained() { connection.write_started = std.sys.Clock.now() }
+    connection.tx.push_str(line)
+    connection.tx.push_str("\r\n")
+}
+
+/// At most one nonblocking write. A pending queue has a two-second total bound.
+pub fn Connection.flush(mut connection: Connection) needs { OpenSSL, std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    handshake(mut connection)?
+    if !connection.established() || connection.tx.is_empty() { return }
+    if std.sys.Clock.now() - connection.write_started > 2000000000 { fail std.sys.IoError { kind: .TimedOut, path: "IRC write" } }
+    let n: Option<u64> = if connection.socket.tls != 0 {
+        // OpenSSL requires a retry with the exact original bytes, even if a
+        // new line has since been appended or the queue has been compacted.
+        let len = if connection.socket.retry > 0 { connection.socket.retry } else { connection.tx.len() - connection.offset }
+        let wrote = OpenSSL.write(connection.socket.tls, connection.tx.view_of()[connection.offset..connection.offset + len])
+        if wrote < 0 { connection.socket.failed = true; fail std.sys.IoError { kind: .BrokenPipe, path: "TLS write" } }
+        if wrote == 0 { connection.socket.retry = len; return }
+        connection.socket.retry = 0
+        .Some(wrote.to_u64())
+    } else {
+        try { .Some(std.sys.Net.send_from(connection.socket.fd, connection.tx, connection.offset)?) }
+            catch { std.sys.IoError { kind: .WouldBlock, .. } => .None, _ => ? }
+    }
+    if n is .Some(count) {
+        if count == 0 { fail std.sys.IoError { kind: .BrokenPipe, path: "IRC write" } }
+        connection.offset = connection.offset + count
+        if connection.offset == connection.tx.len() { connection.tx.clear(); connection.offset = 0 }
+    }
+}
+
+pub fn Connection.receive(mut connection: Connection) -> Received needs { OpenSSL, std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
+    handshake(mut connection)?
+    if !connection.established() || connection.socket.retry > 0 { return Received {} }
+    if connection.socket.tls != 0 {
+        let bytes: [u8; 4096] = [0; 4096]
+        let n = OpenSSL.read(connection.socket.tls, mut bytes)
+        if n == 0 { return Received {} }
+        if n == -2 {
+            if !connection.decoder.pending.is_empty() { fail irc.Error.InvalidLine }
+            return Received { eof: true }
+        }
+        if n < 0 { connection.socket.failed = true; fail std.sys.IoError { kind: .UnexpectedEof, path: "TLS read" } }
+        return Received { lines: connection.decoder.feed(bytes[0..n.to_u64()])? }
+    }
+    let bytes = std.bytes.Bytes.new()
+    let n: Option<u64> = try { .Some(std.sys.Net.recv_upto(connection.socket.fd, mut bytes, 4096)?) }
+        catch { std.sys.IoError { kind: .WouldBlock, .. } => .None, _ => ? }
+    if n is .Some(count) {
+        if count == 0 {
+            if !connection.decoder.pending.is_empty() { fail irc.Error.InvalidLine }
+            return Received { eof: true }
+        }
+        return Received { lines: connection.decoder.feed(bytes)? }
+    }
+    Received {}
+}

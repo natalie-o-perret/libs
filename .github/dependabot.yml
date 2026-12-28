@@ -1,0 +1,21 @@
+---
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /go/functionalish
+      - /go/data
+      - /go/sql
+      - /go/api-docs
+      - /go/api-docs/examples/openapi/*
+      - /go/protocols/*
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
