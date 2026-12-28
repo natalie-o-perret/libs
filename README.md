@@ -39,9 +39,9 @@ Run `./scripts/bundle.sh` with Roc 0.1.0, a POSIX shell and zstd-capable tar.
 The script builds all nine packages in temporary directories, tests each
 extracted archive and writes the verified files under `dist/<package>/`.
 Pass a different output directory as the first argument if needed.
-The HTTP archive tests run in interpreter mode with a single worker.
-Roc 0.1.0 sometimes crashes while compiling these tests in parallel.
-The source checks still run in the default mode.
+The HTTP archive tests use a single interpreter worker and lambda-set
+specialisation to avoid an intermittent Roc 0.1.0 compiler crash in
+`boxy_lowering`. The source checks still run in the default mode.
 
 For IRC and mail, the script copies `data/Base64.roc` into each standalone
 archive and points each staged manifest at its own `data/main.roc`. Find these
