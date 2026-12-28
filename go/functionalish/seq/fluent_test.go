@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/option"
-	"github.com/natalie-o-perret/go-libs/functionalish/pipe"
-	"github.com/natalie-o-perret/go-libs/functionalish/seq"
+	"github.com/natalie-o-perret/libs/go/functionalish/option"
+	"github.com/natalie-o-perret/libs/go/functionalish/pipe"
+	"github.com/natalie-o-perret/libs/go/functionalish/seq"
 )
 
 type person struct {

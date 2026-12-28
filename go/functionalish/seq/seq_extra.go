@@ -5,7 +5,7 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/option"
+	"github.com/natalie-o-perret/libs/go/functionalish/option"
 )
 
 // Numeric is a constraint for types supporting arithmetic operations.

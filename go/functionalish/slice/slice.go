@@ -14,7 +14,7 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/option"
+	"github.com/natalie-o-perret/libs/go/functionalish/option"
 )
 
 // Slice is a named type over []T so that methods (including generic ones) can

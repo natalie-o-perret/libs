@@ -5,8 +5,8 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/kv"
-	"github.com/natalie-o-perret/go-libs/functionalish/seq"
+	"github.com/natalie-o-perret/libs/go/functionalish/kv"
+	"github.com/natalie-o-perret/libs/go/functionalish/seq"
 )
 
 func TestOf_ToMap(t *testing.T) {

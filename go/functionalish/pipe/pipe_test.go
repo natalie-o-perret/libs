@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/pipe"
+	"github.com/natalie-o-perret/libs/go/functionalish/pipe"
 )
 
 func TestPipe2(t *testing.T) {

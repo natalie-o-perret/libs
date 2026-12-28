@@ -1,6 +1,6 @@
 package seq
 
-import "github.com/natalie-o-perret/go-libs/functionalish/result"
+import "github.com/natalie-o-perret/libs/go/functionalish/result"
 
 // OfResult returns a Seq containing the Ok value, or an empty Seq if Err.
 // Symmetric with OfOption.

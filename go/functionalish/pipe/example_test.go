@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/pipe"
+	"github.com/natalie-o-perret/libs/go/functionalish/pipe"
 )
 
 func ExamplePipe3() {

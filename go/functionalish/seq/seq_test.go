@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/seq"
+	"github.com/natalie-o-perret/libs/go/functionalish/seq"
 )
 
 func TestFilter(t *testing.T) {

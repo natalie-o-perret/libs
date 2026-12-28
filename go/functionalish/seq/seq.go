@@ -19,8 +19,8 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/option"
-	"github.com/natalie-o-perret/go-libs/functionalish/tuple"
+	"github.com/natalie-o-perret/libs/go/functionalish/option"
+	"github.com/natalie-o-perret/libs/go/functionalish/tuple"
 )
 
 // Seq is a lazy sequence (named type over iter.Seq[T]) so that

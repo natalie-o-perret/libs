@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/option"
-	"github.com/natalie-o-perret/go-libs/functionalish/result"
+	"github.com/natalie-o-perret/libs/go/functionalish/option"
+	"github.com/natalie-o-perret/libs/go/functionalish/result"
 )
 
 func TestOk(t *testing.T) {

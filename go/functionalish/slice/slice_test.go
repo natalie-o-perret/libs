@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/option"
-	goslice "github.com/natalie-o-perret/go-libs/functionalish/slice"
+	"github.com/natalie-o-perret/libs/go/functionalish/option"
+	goslice "github.com/natalie-o-perret/libs/go/functionalish/slice"
 )
 
 // helpers

@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/pseq"
-	"github.com/natalie-o-perret/go-libs/functionalish/seq"
+	"github.com/natalie-o-perret/libs/go/functionalish/pseq"
+	"github.com/natalie-o-perret/libs/go/functionalish/seq"
 )
 
 // sink prevents dead-code elimination in benchmarks.
