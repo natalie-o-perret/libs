@@ -12,14 +12,14 @@ A focused, embeddable FTP + FTPS library and server in pure Go.
 
 | Package | Import path | Purpose |
 | --- | --- | --- |
-| `ftp` | `.../go-ftp/ftp` | Wire protocol: reply codes, command parsing |
-| `client` | `.../go-ftp/client` | FTP control-channel client |
-| `client/ftps` | `.../go-ftp/client/ftps` | Explicit and implicit FTPS client |
-| `server` | `.../go-ftp/server` | FTP server |
-| `server/auth` | `.../go-ftp/server/auth` | Authenticator backends |
-| `server/fs` | `.../go-ftp/server/fs` | Filesystem backends |
-| `config` | `.../go-ftp/config` | TOML config loader |
-| `internal/*` | `.../go-ftp/internal/*` | Shared internals |
+| `ftp` | `.../protocols/ftp/ftp` | Wire protocol: reply codes, command parsing |
+| `client` | `.../protocols/ftp/client` | FTP control-channel client |
+| `client/ftps` | `.../protocols/ftp/client/ftps` | Explicit and implicit FTPS client |
+| `server` | `.../protocols/ftp/server` | FTP server |
+| `server/auth` | `.../protocols/ftp/server/auth` | Authenticator backends |
+| `server/fs` | `.../protocols/ftp/server/fs` | Filesystem backends |
+| `config` | `.../protocols/ftp/config` | TOML config loader |
+| `internal/*` | `.../protocols/ftp/internal/*` | Shared internals |
 
 ## Quick start
 
@@ -28,36 +28,38 @@ A focused, embeddable FTP + FTPS library and server in pure Go.
 ```go
 import (
     "github.com/natalie-o-perret/go-libs/protocols/ftp/client"
-    "github.com/natalie-o-perret/go-libs/protocols/ftp/client/ftps"
 )
 
 c, err := client.New(client.Config{
     Addr: "ftp.example.com:21",
-    User: "alice",
-    Password: "hunter2",
 })
 if err != nil { log.Fatal(err) }
 defer c.Close()
 
-if err := c.Login("alice", "hunter2", ""); err != nil { log.Fatal(err) }
+if err := c.Login("alice", os.Getenv("FTP_PASSWORD"), ""); err != nil { log.Fatal(err) }
 
 if err := c.Type("I"); err != nil { log.Fatal(err) }
 rc, done, err := c.Retr("pub/readme.txt")
 if err != nil { log.Fatal(err) }
-io.Copy(os.Stdout, rc)
-rc.Close()
-done()
+_, readErr := io.Copy(os.Stdout, rc)
+closeErr := rc.Close()
+_, finishErr := done()
+if err := errors.Join(readErr, closeErr, finishErr); err != nil { log.Fatal(err) }
 ```
 
-Explicit FTPS:
+For explicit FTPS, import `github.com/natalie-o-perret/go-libs/protocols/ftp/client/ftps` and use this connection setup.
 
 ```go
 c, err := ftps.Connect(ftps.Config{
-    Config: client.Config{Addr: "ftp.example.com:21", User: "alice", Password: "hunter2"},
-    TLSConfig: ftps.DefaultTLSConfig("ftp.example.com"),
+    Config: client.Config{
+        Addr: "ftp.example.com:21", User: "alice", Password: os.Getenv("FTP_PASSWORD"),
+        TLSConfig: ftps.DefaultTLSConfig("ftp.example.com"),
+    },
     Explicit: true,
     ProtectDataChannel: true,
 })
+if err != nil { log.Fatal(err) }
+defer c.Close()
 ```
 
 ### Server
@@ -77,6 +79,11 @@ srv, _ := server.New(server.Config{
 })
 log.Fatal(srv.ListenAndServe())
 ```
+
+Set `server.Config.TLS` to a TLS configuration with a certificate for implicit FTPS
+on `ListenAndServe`. Set `ExplicitTLS: true` as well to require AUTH TLS before login.
+When supplying your own listener to `Serve`, wrap it in `tls.NewListener` for implicit
+FTPS. The data connection uses TLS after a successful PROT P.
 
 ## CLI
 
