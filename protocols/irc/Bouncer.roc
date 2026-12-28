@@ -1,14 +1,31 @@
-## One upstream, one downstream and bounded recent history. No transport effects.
+## One upstream and bounded recent history. Use shared_start for simultaneous devices.
 # shortcut: recent incoming replay has no delivery cursor, add tracking before promising lossless or exactly-once history.
 import BouncerDown
+import BouncerShared
+import BouncerUp
 import BouncerState
 import Client
-import Line
-import Relay
 import Server
-import Wire
 
 Bouncer :: [].{
+
+	## Simultaneous devices. Process each upstream event once, then write
+	## deliveries to their connection IDs. Verify every attachment separately.
+	SharedState : BouncerShared.State
+	SharedOutput : BouncerShared.Output
+	shared_start : State -> SharedState
+	shared_start = BouncerShared.start
+	shared_attach : SharedState, U64 -> Try(SharedState, Err)
+	shared_attach = BouncerShared.attach
+	shared_detach : SharedState, U64 -> SharedState
+	shared_detach = BouncerShared.detach
+	shared_upstream : SharedState, Str -> Try(SharedOutput, Err)
+	shared_upstream = BouncerShared.upstream
+	shared_downstream : SharedState, U64, Str -> Try(SharedOutput, Err)
+	shared_downstream = BouncerShared.downstream
+	shared_authorise : SharedState, U64, Bool -> Try(SharedOutput, Err)
+	shared_authorise = BouncerShared.authorise
+
 	State : BouncerState.State
 	Output : BouncerState.Output
 	Err : BouncerState.Err
@@ -36,7 +53,7 @@ Bouncer :: [].{
 	downstream : State, Str -> Try(Output, Err)
 	downstream = |state, text| match state.downstream {
 		Detached => Err(NoDownstream)
-		Attached(session) => BouncerDown.apply(state, Server.receive(session, text)?)
+		Attached(session) => BouncerDown.apply(state, BouncerDown.receive(session, text)?)
 	}
 	authorise : State, Bool -> Try(Output, Err)
 	authorise = |state, accepted| match state.downstream {
@@ -45,27 +62,7 @@ Bouncer :: [].{
 	}
 
 	upstream : State, Str -> Try(Output, Err)
-	upstream = |state, text| {
-		client = Client.receive(state.upstream, text)?
-		if client.state.phase == Closed {
-			return Ok(disconnect(state))
-		}
-		msg = Wire.read(text)?
-		plain = Line.format({ ..msg, tags: Dict.empty() })
-		history = if (Relay.chat(msg)) state.history.append(plain).take_last(state.limit) else state.history
-		channels = Relay.track(state.channels, state.upstream.nick, msg)
-		active = match state.downstream {
-			Attached(session) => session.phase == Ready
-			Detached => False
-		}
-		downstream_state = match state.downstream {
-			Attached(session) => Attached({ ..session, nick: if (active) client.state.nick else session.nick })
-			Detached => Detached
-		}
-		updated = { ..state, upstream: client.state, downstream: downstream_state, history, channels }
-		visible = !["PING", "PONG", "CAP", "AUTHENTICATE", "001"].contains(msg.command)
-		Ok({ ..BouncerState.output(updated), upstream: client.send, downstream: if (active and visible) [plain] else [] })
-	}
+	upstream = |state, text| BouncerUp.read(state, text, False)
 	disconnect : State -> Output
 	disconnect = BouncerState.disconnect
 }

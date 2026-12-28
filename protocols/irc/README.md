@@ -79,8 +79,8 @@ roc protocols/irc/tests/sessions.roc
 
 ### Bouncer core
 
-`Irc.Bouncer` combines both sessions for one account, one upstream network and
-at most one downstream connection. It is a pure core, not a standalone daemon.
+`Irc.Bouncer` manages one upstream identity. For a single downstream socket,
+use the original attach and detach API.
 
 ```roc
 started = Irc.Bouncer.start({ nick: "nick", user: "user", real_name: "Name" }, "bouncer.local", 100)?
@@ -110,16 +110,16 @@ mapping. Reattachment restores self JOINs and requests fresh NAMES and TOPIC
 from upstream rather than maintaining a potentially stale member/mode cache.
 No capabilities are advertised downstream, and tags are stripped in both directions.
 
-The same Roc loopback harness exercises two sequential authenticated attachments,
-offline history eviction, NAMES/TOPIC refresh, relay, local QUIT, persistent
-upstream keepalive and rejected credentials. CI runs it without external peers.
+For simultaneous clients, call `shared_start(welcomed.state)` once. Allocate a
+distinct U64 ID for each socket and use `shared_attach(state, id)`. Route input
+through `shared_downstream(state, id, line)` and answer each credential check
+with `shared_authorise(state, id, accepted)`. Call `shared_upstream(state, line)`
+once per server line. Each output carries one updated state, upstream commands
+and a list of `{ id, lines }` deliveries. After sending final replies, close
+sockets removed from `state.sessions`. Call `shared_detach(state, id)` on EOF.
 
-The embedding application still owns TCP/TLS, credential verification, connection
-deadlines, rate limits and reconnect policy. The pinned basic-cli platform has
-TCP connect/listen but no raw TLS transport. The optional TLS bridge handles
-remote transport. Each standalone bouncer still serves one upstream identity
-and one downstream connection at a time. CAP and SASL negotiation remain
-outside the session helpers.
+The embedding application handles transport, credentials, connection limits
+and reconnects. CAP negotiation and SASL remain outside these helpers.
 
 ### Channel routing
 
@@ -163,16 +163,20 @@ this pure core. Dormant sessions still count towards the room's 64-member bound.
 
 ## Run the three apps
 
-The native executables use the pinned basic-cli platform and bind to
-`127.0.0.1` only. These local sockets carry plaintext. Use a trusted host
-and the [TLS bridge](#tls-for-remote-connections) for remote connections.
-Build from the repository root with Roc 0.1.0.
+Build the three native executables from the repository root on Linux x86-64.
+Install Roc 0.1.0, Rust with rustup, a C toolchain, musl-tools, curl, Git and zstd.
 
 ```sh
-roc build protocols/irc/apps/server.roc --output=irc-server
-roc build protocols/irc/apps/bouncer.roc --output=irc-bouncer
-roc build protocols/irc/apps/client.roc --output=irc-client
+rustup toolchain install 1.97.1 --profile minimal --target x86_64-unknown-linux-musl --component llvm-tools-preview
+RUSTUP_TOOLCHAIN=1.97.1 bash protocols/irc/native/build.sh
 ```
+
+The script verifies the two Roc package archives and the basic-cli 0.28.1
+source revision. It builds the host with Cargo's locked dependency versions
+and links rustls into each app. The patch extends the host's socket I/O while
+keeping the Roc platform ABI and existing connection handles. No extra process
+is needed. A plain `roc build` uses the stock platform and supports loopback
+TCP only. Use the script above for [TLS](#tls-for-remote-connections).
 
 Run each of the following commands in its own terminal. The public tokens
 are disposable test fixtures. Replace them with private random tokens of
@@ -218,7 +222,7 @@ is closed on exit. When running from source, keep `roc` on PATH.
 IRC_PASSWORD=local-test-token ./irc-client 6667 carol 'JOIN #roc' 'PRIVMSG #roc :hello all' QUIT
 ```
 
-The server prints `LISTEN <port>`. Port zero selects a free loopback port.
+The server prints `LISTEN <port>`. Port zero selects a free port on the configured address.
 It caps all accepted connections at 64, registration at 10 seconds, and idle
 sessions at 60 seconds with a PING after 30 seconds. Failed peers are removed
 without terminating the other sessions. Transport writes have a 2-second bound.
@@ -260,19 +264,27 @@ servers that do not provide persistent sessions themselves.
 
 ### Standalone bouncer
 
-The bouncer keeps one upstream session alive and accepts one downstream at a
-time, with the same registration and idle bounds and a 100-message incoming
-history. Set `IRC_PASSWORD` for clients attaching to the bouncer and
-`IRC_UPSTREAM_PASSWORD` for its connection to the server. An account login
-uses `name:token` upstream. Omitting `IRC_UPSTREAM_PASSWORD` reuses
-`IRC_PASSWORD` for compatibility. An empty or invalid value fails startup.
+The bouncer shares one upstream connection between devices. Set
+`IRC_CLIENT_LIMIT` to a number from 1 to 64 (default 16). Clients still
+registering count towards this limit. Each device authenticates
+independently. Registered clients share the upstream nickname, channels and
+incoming traffic. PRIVMSG and NOTICE sent by one device also reach its
+siblings, except for self-addressed chat delivered by the server. PING, authentication replies and login history stay local to the
+requesting client. A failed login, DETACH, QUIT or dropped socket affects
+only that device. Downstream writes time out after 250 ms.
 
-QUIT closes only the downstream connection. Reattachment authenticates again,
+Set `IRC_PASSWORD` for clients attaching to the bouncer and
+`IRC_UPSTREAM_PASSWORD` for its connection to the server. An account login
+uses `name:token` upstream. When `IRC_UPSTREAM_PASSWORD` is absent, TLS connections
+send no PASS. Plain loopback connections retain the original `IRC_PASSWORD`
+fallback. An empty or invalid value fails startup.
+
+Reattachment authenticates again,
 restores joined channels and replays recent incoming messages. Without
 `IRC_HISTORY_FILE`, stopping the bouncer loses this in-memory state.
 
 After a registered upstream connection ends unexpectedly, the bouncer
-keeps its listener, frontend and recent history. It reconnects at most six
+keeps its listener, attached clients and recent history. It reconnects at most six
 times, waiting 100, 200, 400, 800, 1600 and 1600 ms before those attempts.
 Connection and registration timeouts are additional. While retrying, it
 pauses frontend I/O. It authenticates again with its last accepted nickname
@@ -297,10 +309,11 @@ mkdir -m 700 irc-state
 IRC_HISTORY_FILE=irc-state/alice ./irc-bouncer 6668 6667 alice
 ```
 
-Restart with the same file, upstream port and original nickname. The bouncer
+Restart with the same file, upstream host, transport, port and original nickname. The bouncer
 authenticates upstream, requests its saved nickname, rejoins the channels
 and replays history after downstream authentication. Changing credentials
-does not clear the file. Keep a stable local port for each TLS upstream.
+does not clear the file. Existing IPv4 loopback snapshots still work with the same plaintext endpoint.
+Use a separate history file when migrating from a local relay to native TLS.
 
 The snapshot is plaintext and contains no login credentials. Treat chat as
 sensitive. Only one process should own a file. Changes go to a new owner-only
@@ -314,42 +327,33 @@ Server-owned accounts still reside in memory.
 
 ### TLS for remote connections
 
-The pinned Roc platform has no raw TLS sockets. The optional
-[`apps/tls.py`](apps/tls.py) bridge uses Python 3.11+ and its system TLS
-implementation. It supports TLS 1.2 or newer. The Roc executables still
-handle IRC authentication, routing, replay and reconnect. Keep local
-plaintext ports and the bridge on a trusted machine. Never expose those
-ports with a plaintext forward. Replace all fixture passwords before use.
-
-On the server host, start the Roc server on 6667. Run the bridge with a
-certificate for the server DNS name, its private key and the CA authorised
-to issue client certificates. The explicit bind below exposes the TLS
-listener on all IPv4 interfaces. The default bind is loopback.
+Raw TCP defaults to `127.0.0.1` and is limited to that address and `::1`.
+Configure each TLS leg independently. Supply passwords through the environment
+as above. Use PEM certificate chains with the leaf first and unencrypted PEM
+keys readable only by the service account.
 
 ```sh
-python3 protocols/irc/apps/tls.py listen 6697 6667 --bind 0.0.0.0 \
-  --cert server-chain.pem --key server.key --client-ca clients-ca.pem
+# Server or bouncer listener. Set IRC_CLIENT_CA to require client certificates.
+IRC_LISTEN_HOST=0.0.0.0 IRC_TLS_CERT=server.pem IRC_TLS_KEY=server.key \
+  IRC_CLIENT_CA=clients.pem ./irc-server 6697
+
+# Client connecting directly to the server with mutual TLS.
+IRC_UPSTREAM_TLS=true IRC_UPSTREAM_HOST=irc.example.org IRC_UPSTREAM_CA_FILE=roots.pem \
+  IRC_UPSTREAM_CERT=client.pem IRC_UPSTREAM_KEY=client.key ./irc-client 6697 bob --interactive
+
+# Bouncer with TLS on both legs. Devices authenticate with IRC_PASSWORD.
+IRC_LISTEN_HOST=0.0.0.0 IRC_TLS_CERT=bnc.pem IRC_TLS_KEY=bnc.key \
+  IRC_UPSTREAM_TLS=true IRC_UPSTREAM_HOST=irc.example.org IRC_UPSTREAM_CA_FILE=roots.pem \
+  IRC_UPSTREAM_CERT=client.pem IRC_UPSTREAM_KEY=client.key ./irc-bouncer 6698 6697 alice
 ```
 
-On the client host, run the outbound bridge in its own terminal. It verifies
-the server hostname and certificate chain using the given CA, or the system
-trust store when `--ca` is absent. It accepts local traffic on loopback only.
-
-```sh
-python3 protocols/irc/apps/tls.py connect 7667 irc.example.org 6697 \
-  --ca servers-ca.pem --cert client-chain.pem --key client.key
-```
-
-Set `IRC_PASSWORD` in another terminal. Use `./irc-client 7667 bob --interactive '#chat'`
-to connect directly. For a bouncer, use `./irc-bouncer 6668 7667 alice` with
-both passwords set. Keep the outbound bridge running during upstream outages.
-To expose the bouncer itself over TLS, run another `listen` bridge with
-`6698 6668` and a certificate for its host. Point the remote client's
-`connect` bridge at that host and port 6698.
-
-Omit `--client-ca` on the listener and `--cert` and `--key` on the connector
-for server-authenticated TLS with IRC password authentication only.
-A TLS failure closes the connection. There is no plaintext fallback.
+The listener uses TLS whenever its certificate and key are present.
+Set `IRC_UPSTREAM_TLS=true` to dial with TLS. The client verifies the
+DNS name or IP against the certificate and trusts the bundled WebPKI roots
+unless `IRC_UPSTREAM_CA_FILE` supplies a replacement trust store.
+Omit both upstream identity files when the server does not require mutual TLS.
+TLS 1.2 and 1.3 are supported. Invalid settings or verification failures
+stop the connection without retrying in plaintext. STARTTLS is unsupported.
 
 ### Integration tests
 
@@ -361,10 +365,13 @@ nickname retention, channel rejoin and history across the gap.
 
 ```sh
 roc protocols/irc/tests/apps.roc -- ./irc-server ./irc-client ./irc-bouncer
+python3 protocols/irc/tests/multi.py ./irc-server ./irc-bouncer
 python3 protocols/irc/tests/parity.py ./irc-server ./irc-client ./irc-bouncer
 ```
 
-The second test needs Python 3.11+ and the OpenSSL CLI. It creates temporary
+The Python 3.11+ test drivers exercise the compiled applications. The second
+test covers simultaneous logins, fan-out, detach, capacity and reconnect.
+The third uses the OpenSSL CLI to create temporary
 certificates and checks mutual TLS on both hops, rejection of untrusted peers,
 multi-channel chat, offline replay across a process restart, invalid snapshots
 and rejoin after an encrypted connection drops.
