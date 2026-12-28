@@ -2022,11 +2022,13 @@ fn valid_user(name: String) -> Bool {
   })
 }
 
-fn valid_channel(channel: String) -> Bool {
+pub fn valid_channel(channel: String) -> Bool {
   is_channel(channel)
   && string.length(channel) > 1
   && bit_array.byte_size(bit_array.from_string(channel)) <= 50
-  && !list.any([" ", ",", ":", "\u{7}"], fn(c) { string.contains(channel, c) })
+  && !list.any([" ", ",", ":", "\u{7}", "\r", "\n", "\u{0}"], fn(c) {
+    string.contains(channel, c)
+  })
 }
 
 fn is_channel(target: String) -> Bool {

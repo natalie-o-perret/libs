@@ -1,7 +1,10 @@
 # gleam_irc
 
-IRC codecs, client transport, a concurrent authenticated loopback daemon and a
+IRC codecs, an interactive client, an authenticated daemon and a persistent
 single-network bouncer for Gleam's Erlang target. Version 0.1.0.
+
+Use Gleam 1.19, Erlang/OTP 29, rebar3 and a C compiler. The SQLite driver
+`esqlite` builds a native library even when you use in-memory history.
 
 ## Run all three locally
 
@@ -60,7 +63,7 @@ Set the named secrets in your environment, then run:
 IRC_CONFIG=irc.toml gleam run -m gleam_irc/ircd
 ```
 
-The listener always binds `127.0.0.1`. Port 0 selects an ephemeral port, printed
+The listener defaults to `127.0.0.1`. Port 0 selects an ephemeral port, printed
 at startup. Authenticate using PASS before NICK/USER, or negotiate SASL PLAIN
 using CAP. A valid account replaces the shared PASS requirement. Operator
 credentials are separate and never grant registration on their own.
@@ -71,10 +74,51 @@ secret values. Empty secrets, unknown config keys and incorrectly typed values
 are rejected. Config files are limited to 64 KiB. This schema does not accept
 upstream Go TOML files or bcrypt hashes.
 
-**The listener is plaintext and local-only.** Its SASL support treats loopback as
-a trusted local transport. Do not forward its port onto an untrusted network.
-There is no inbound TLS listener. Use `server.attach_secure` only for encrypted
-or explicitly trusted local transports when embedding the state machine.
+## TLS for the daemon and bouncer
+
+By default both listeners accept plaintext on 127.0.0.1 only. They treat
+loopback as trusted for password authentication. Do not forward these ports.
+For any other bind address, both processes require TLS. Set
+`IRC_LISTEN_HOST` to a numeric address, `IRC_TLS_CERT` to your PEM certificate
+chain (leaf first) and `IRC_TLS_KEY` to the matching unencrypted PEM key.
+Keep the key readable only by the service user. The listener accepts TLS 1.2
+and 1.3 immediately on connection. Leave `IRC_LISTEN_HOST` unset for local TLS.
+
+For example, set the secrets named in `irc.toml`, choose an address present on
+the machine, and start the daemon with a certificate for `irc.example.org`.
+
+```sh
+IRC_LISTEN_HOST=192.0.2.10 IRC_CONFIG=irc.toml \
+  IRC_TLS_CERT=/etc/irc/chain.pem IRC_TLS_KEY=/etc/irc/privkey.pem \
+  gleam run -m gleam_irc/ircd
+```
+
+On the bouncer host, set independent `IRC_UPSTREAM_PASSWORD` and `IRC_PASSWORD`
+secrets. Use a certificate for the bouncer's own name, here `bnc.example.org`.
+The example uses a private certification authority. Omit the CA file options
+to use system roots.
+
+```sh
+install -d -m 700 "$HOME/.local/state/ircb"
+IRC_LISTEN_HOST=192.0.2.11 IRC_LISTEN_PORT=16697 \
+  IRC_TLS_CERT=/etc/ircb/chain.pem IRC_TLS_KEY=/etc/ircb/privkey.pem \
+  IRC_UPSTREAM_HOST=irc.example.org IRC_UPSTREAM_PORT=6667 \
+  IRC_UPSTREAM_CA_FILE=/etc/ircb/server-ca.pem IRC_UPSTREAM_NICK=alice \
+  IRC_STATE_FILE="$HOME/.local/state/ircb/alice.sqlite" \
+  gleam run -m gleam_irc/ircb
+```
+
+On the client host, provide the bouncer password in `IRC_PASSWORD`.
+
+```sh
+IRC_HOST=bnc.example.org IRC_PORT=16697 IRC_NICK=alice \
+  IRC_CA_FILE=/etc/irc/bouncer-ca.pem gleam run -m gleam_irc/ircx
+```
+
+The client and upstream bouncer link check certificate chains and peer
+names. Use an IP subject alternative name when connecting by IP. Private
+CA files replace the system roots for their respective connections.
+An invalid certificate never triggers a plaintext retry.
 
 ## Server features
 
@@ -119,16 +163,16 @@ trailing text is shortened if its source prefix would exceed IRC line limits.
 ## Client and bouncer
 
 `ircx` reads raw IRC commands, sanitises display lines, answers PING and sends
-a keepalive every minute. TLS verification is on by default. Use
-`IRC_TLS=false` only with a trusted plaintext destination. The client supports
+a keepalive every minute. TLS verification is on by default. The only
+permitted plaintext destination for `IRC_TLS=false` is `127.0.0.1`. The client supports
 `IRC_PASSWORD` for PASS and does not automatically negotiate SASL.
 
 `ircb` connects immediately as `IRC_UPSTREAM_NICK` (default `bouncer`).
 It uses verified TLS unless the host is exactly `127.0.0.1` and
 `IRC_UPSTREAM_TLS=false`. The upstream PASS comes only from the optional
 `IRC_UPSTREAM_PASSWORD`. The required `IRC_PASSWORD` authenticates each local
-session. The listener binds 127.0.0.1 only. Use `IRC_LISTEN_PORT=0` for an
-ephemeral port. Do not expose this plaintext listener on a public interface.
+session. Use `IRC_LISTEN_PORT=0` for an ephemeral port. The listener follows
+the same TLS rules as the daemon.
 
 - One terminal can attach at a time with PASS, NICK and USER. The bouncer
   reports its actual upstream nickname in 001. CAP reports no capabilities.
@@ -137,7 +181,7 @@ ephemeral port. Do not expose this plaintext listener on a public interface.
   `IRC_HISTORY_LIMIT` missed PRIVMSG and NOTICE lines (default 100, range
   0 to 1000) are buffered in memory, including direct messages. Set 0 to
   disable this. On attach, the bouncer restores JOINs, replays oldest first
-  and clears the buffer after successful writes. Restarting loses all state.
+  and clears the buffer after successful writes.
 - An upstream disconnect ends the local connection. The bouncer retries
   automatically with backoff from 1 to 30 seconds. After registration, it
   tries to rejoin up to 100 remembered channels at one per second. It never
@@ -148,6 +192,35 @@ ephemeral port. Do not expose this plaintext listener on a public interface.
   every 45 seconds. Registration has a 30-second deadline.
 - The embedding APIs `bouncer.serve` and `bouncer.connect_and_serve` retain
   their original single-session relay behaviour.
+
+## Restore the bouncer after restart
+
+Set `IRC_STATE_FILE` to an absolute path for one dedicated SQLite file inside
+an existing private directory (mode 0700). Keep the path and its ancestors
+under trusted ownership. Leave the variable unset for memory-only operation.
+The database is created with mode 0600. A symlink, hard link, shared file
+or second writer is rejected.
+
+The bouncer durably replaces one encrypted snapshot whenever its confirmed
+nick, channel list or missed messages change. It restores these on restart
+and rejoins the remembered channels. Channels only appear as joined after an
+upstream confirmation. Lowering `IRC_HISTORY_LIMIT` discards older entries
+when the database opens. A limit of 0 retains identity and channel names only.
+The bouncer cannot collect messages while its upstream connection is down.
+
+AES-256-GCM protects the snapshot. Its key is derived from `IRC_PASSWORD`
+using a random salt and PBKDF2-SHA256 with 600000 iterations. Use a long,
+random password. Neither password nor JOIN keys are stored. The upstream
+host, port, TLS mode and configured nick are authenticated with the snapshot.
+A wrong local password, a changed identity or damaged data stops startup.
+Choose a fresh path for a different identity or a new local password. Back up
+the stopped service's database before making changes.
+
+Failed writes stop the bouncer. A crash between replay and the commit that
+clears the queue can repeat messages. Delivery means the write succeeded,
+without an application-level acknowledgement. The format is specific to
+this package. This store does not archive server history or prevent rollback
+to an older, valid database.
 
 ## Embedding
 
@@ -168,26 +241,28 @@ let assert Ok(#(listener, port)) = daemon.start(server.private("irc.local", pass
 unauthenticated embedding APIs. `daemon.start` rejects public state. Callers
 using the pure state machine must route Delivery values and call
 `server.disconnect` on socket loss. `server.detach` removes state without
-notifications. Daemon start/stop owns all its sockets. Low-level transport
+notifications. Use `daemon.start_on` with
+`transport.Encrypted(address, certificate, key)` for a TLS listener.
+Daemon start/stop owns all its sockets. Low-level transport
 callers own their sockets and must close them.
 
 ## Remaining source parity
 
 | Source area | Implemented and explicit gaps |
 | --- | --- |
-| IRC message/mode/history codecs | Ordered tag pairs retain duplicate keys, with validated format/parse roundtrips. In-memory history includes tied timestamps and selection queries. Codec timestamps are caller-supplied integers. Unknown message IDs return errors. No numeric/command constant catalogue, persistent history or unset-only mode class |
+| IRC message/mode/history codecs | Ordered tag pairs retain duplicate keys, with validated format/parse roundtrips. In-memory history includes tied timestamps and selection queries. Codec timestamps are caller-supplied integers. Unknown message IDs return errors. No numeric/command constant catalogue, persistent server history or unset-only mode class |
 | Client transport | TCP and verified TLS, registration, send/receive and PING response. No automatic CAP/SASL negotiation, reconnect/backoff, event handlers, rate limiting, reconnect state or client certificates |
 | Client SASL | PLAIN, EXTERNAL and SCRAM-SHA-256/SHA-512 payload state machines, 400-character chunks and server-signature checks. PLAIN requires an explicit TLS assertion. SCRAM permits 4096..1000000 iterations. Caller drives negotiation and base64 challenge decoding. No SASLprep |
 | Server | Commands above. No user modes, wildcard WHO/WHOIS, WHOX, configured MOTD/admin content, full ISUPPORT catalogue, SETNAME, extended-monitor, other IRCv3 capabilities, labelled responses, history TARGETS, private-message history or server federation. WHOWAS retains 100 nick/user/realname records. Historical AROUND excludes the reference message. Operator privileges do not bypass channel privileges |
-| Credentials/config | Salted PBKDF2 rather than Go's bcrypt. Secrets come from environment variables, credentials are not serialisable. No upstream config compatibility, reload, TLS listener or per-client host addresses |
-| Bouncer | Always-on upstream, authenticated reattachment, bounded in-memory replay and reconnect. No on-disk history, multi-network support or automatic SASL |
+| Credentials/config | Salted PBKDF2 rather than Go's bcrypt. Secrets come from environment variables, credentials are not serialisable. No upstream config compatibility, reload or per-client host addresses |
+| Bouncer | Always-on upstream, authenticated reattachment, optional encrypted SQLite state, bounded replay and reconnect. One attached client and network per process. No automatic SASL |
 | DCC | Integer IPv4 SEND offers, RESUME/ACCEPT text and bounded raw transfers with resume and verified acknowledgements. Passive tokens parse, but no reverse negotiation. No automatic dial, dotted addresses, unknown-size/filesystem integration, progress actors or transfer manager. At most 16 MiB per transfer, 16 KiB blocks and 5-second I/O deadlines. Fractional-byte transfers and socket writes are rejected |
 | XDCC | Iroffer-style notices including fractional K/M/G sizes, and SEND request text. No serving bot, slot manager, pack CRUD or DCC orchestration |
 
 DCC is plaintext and unauthenticated. Dial offered addresses only after approval.
-The daemon is a bounded local service, not a hardened public IRC network server.
-State and history are lost on restart. It has no supervision tree or automatic
-listener restart. Slow peers and password hashing can delay shared dispatch.
+The daemon is intended for private networks. Server state and server history
+are lost on restart. It has no supervision tree or automatic listener restart.
+Slow peers and password hashing can delay shared dispatch.
 
 ## Verification
 
@@ -196,19 +271,15 @@ gleam format --check src test
 gleam check
 gleam test
 python3 test/cli_loopback.py
+python3 -B test/tls_restart.py
 ```
 
-The Python CLI test uses Linux process-group cleanup and child subreaping.
-The Gleam tests do not depend on that Python helper.
+Both CLI tests use Linux process groups and child subreaping. The TLS test
+requires Python 3.11+ with SQLite and the OpenSSL command-line tools. It creates
+a temporary CA and tests all three programmes, including a forced restart,
+rejoin, encrypted replay, writer exclusion and rejection of altered data.
 
-The CLI subprocess check uses Linux child subreaping to verify that neither the
-Gleam wrapper nor its Erlang child survives cleanup.
-
-Tests cover real concurrent loopback registration, PASS and SASL failures,
-channel permissions, keyed/invite-only joins, private messages, nick/QUIT
-fanout, input/rate rejection, history batches, continuous relay authentication
-and prefix/tag stripping, real server, bouncer and client CLIs, detached replay, upstream reconnect and rejoin, mode state, capability
-isolation, operator/MONITOR state, history references and fractional-byte DCC
-rejection. Existing tests cover IRC codecs, SASL verifier rejection and resumed
-multi-block DCC. Successful SCRAM server verification, real TLS handshakes,
-external IRC clients and sustained load are not covered.
+The other tests exercise channel permissions, SASL verifier rejection,
+history queries, operator and MONITOR state, client input limits, CAP,
+resumed DCC transfers and rejected fractional-byte writes. Successful
+SCRAM verification, external IRC clients and sustained load remain untested.

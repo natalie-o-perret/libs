@@ -44,14 +44,14 @@ gleam_irc = { path = "../gleam-libs/gleam-protocols/irc" }
 
 ## Development
 
-Install Gleam 1.19.0, Erlang/OTP 29, rebar3 3.27.0, Python 3.11+ and the OpenSSH client tools, then run:
+Install Gleam 1.19.0, Erlang/OTP 29, rebar3 3.27.0, a C compiler, Python 3.11+, OpenSSL and the OpenSSH client tools, then run:
 
 ```sh
 make check
 ```
 
 This runs the formatter check, type check, and tests for all six packages,
-including the three IRC programmes together and an OpenSSH file transfer.
+including TLS and SQLite restart checks for the three IRC programmes and an OpenSSH file transfer.
 Use `make package` to build and inspect the six local Hex archives without publishing.
 Individual checks are available as `make lint`, `make typecheck`, and `make test`.
 The CLI loopback tests target Linux. On other systems, run the individual

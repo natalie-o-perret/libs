@@ -1,6 +1,7 @@
-//// The dedicated bouncer process owns both sockets. Only the local acceptor
-//// and the socket event selection need BEAM-specific code.
+//// The session process owns the upstream, the attached terminal and the optional
+//// state database. Commit durable changes before consuming the next event.
 
+import gleam/bit_array
 import gleam/int
 import gleam/io
 import gleam/list
@@ -10,6 +11,8 @@ import gleam_irc.{type Message, Message, Prefix, casefold, message}
 import gleam_irc/auth.{type Credential}
 import gleam_irc/bouncer
 import gleam_irc/client
+import gleam_irc/internal/storage.{type Snapshot, type Store, Snapshot}
+import gleam_irc/server
 import gleam_irc/transport.{type Listener, type Socket}
 
 pub type Network {
@@ -19,6 +22,8 @@ pub type Network {
     tls: Bool,
     password: Option(String),
     limit: Int,
+    ca: Option(String),
+    store: Option(Store),
   )
 }
 
@@ -52,7 +57,9 @@ type State {
     nick: String,
     channels: List(String),
     pending: List(String),
-    missed: List(Message),
+    // Rejoin intent survives transport loss while a JOIN is unconfirmed.
+    wanted: List(String),
+    missed: List(String),
     retry_at: Int,
     delay: Int,
     ping_at: Int,
@@ -67,7 +74,7 @@ pub fn run(
   listener: Listener,
   credential: Credential,
   network: Network,
-  nick: String,
+  saved: Snapshot,
 ) -> Result(Nil, String) {
   let acceptor = start(listener, credential)
   let time = now()
@@ -76,10 +83,11 @@ pub fn run(
       up: None,
       down: None,
       registered: False,
-      nick: nick,
+      nick: saved.nick,
       channels: [],
-      pending: [],
-      missed: [],
+      pending: saved.channels,
+      wanted: saved.channels,
+      missed: saved.lines,
       retry_at: time,
       delay: 1,
       ping_at: time,
@@ -92,19 +100,39 @@ pub fn run(
 }
 
 fn loop(a: Acceptor, n: Network, s: State) -> Result(Nil, String) {
+  use next <- result.try(step(a, n, s))
+  let committed = case n.store {
+    Some(store)
+      if s.nick != next.nick
+      || s.wanted != next.wanted
+      || s.missed != next.missed
+    -> storage.write(store, Snapshot(next.nick, next.wanted, next.missed))
+    _ -> Ok(Nil)
+  }
+  case committed {
+    Ok(_) -> loop(a, n, next)
+    Error(reason) -> {
+      close(next.up)
+      close(next.down)
+      Error(reason)
+    }
+  }
+}
+
+fn step(a: Acceptor, n: Network, s: State) -> Result(State, String) {
   case event(a, s.up, s.down) {
     Stopped -> {
       close(s.up)
       close(s.down)
       Error("bouncer listener stopped")
     }
-    Tick -> loop(a, n, tick(s, n))
-    Attached(socket) -> loop(a, n, attach(s, socket))
-    Closed(True) -> loop(a, n, retry(s))
-    Closed(False) -> loop(a, n, detach(s))
+    Tick -> Ok(tick(s, n))
+    Attached(socket) -> Ok(attach(s, socket))
+    Closed(True) -> Ok(retry(s))
+    Closed(False) -> Ok(detach(s))
     Incoming(True, m) -> {
       let next = upstream(s, m, n.limit)
-      loop(a, n, case next.up {
+      Ok(case next.up {
         Some(socket) ->
           case arm(socket) {
             True -> next
@@ -115,7 +143,7 @@ fn loop(a: Acceptor, n: Network, s: State) -> Result(Nil, String) {
     }
     Incoming(False, m) -> {
       let next = local(s, m)
-      loop(a, n, case next.down {
+      Ok(case next.down {
         Some(socket) ->
           case arm(socket) {
             True -> next
@@ -159,7 +187,7 @@ fn retry(s: State) -> State {
     ..detach(s),
     up: None,
     registered: False,
-    pending: list.take(list.append(s.channels, s.pending), 100),
+    pending: s.wanted,
     channels: [],
     retry_at: now() + s.delay,
     delay: int.min(30, s.delay * 2),
@@ -167,7 +195,11 @@ fn retry(s: State) -> State {
 }
 
 fn connect(s: State, n: Network) -> State {
-  case transport.connect(n.host, n.port, n.tls) {
+  let result = case n.tls {
+    True -> transport.connect_tls(n.host, n.port, n.ca)
+    False -> transport.connect(n.host, n.port, False)
+  }
+  case result {
     Error(_) -> retry(s)
     Ok(socket) -> {
       let opening = State(..s, up: Some(socket), upstream_deadline: now() + 30)
@@ -263,7 +295,9 @@ fn welcome(s: State) -> State {
           }),
         )
         use _ <- result.try(
-          list.try_each(list.reverse(s.missed), fn(m) { client.send(socket, m) }),
+          list.try_each(list.reverse(s.missed), fn(line) {
+            transport.send(socket, bit_array.from_string(line))
+          }),
         )
         client.send(socket, from_server("NOTICE", [s.nick, "Replay complete"]))
       }
@@ -290,17 +324,22 @@ fn upstream(s: State, m: Message, limit: Int) -> State {
     _, "PONG", _ -> s
     _, "ERROR", _ -> retry(s)
     _, "001", [nick, ..] if !s.registered -> {
-      io.println("IRC upstream registered")
-      welcome(
-        State(
-          ..s,
-          registered: True,
-          nick: nick,
-          delay: 1,
-          ping_at: now() + 45,
-          upstream_deadline: now() + 120,
-        ),
-      )
+      case server.valid_nick(nick) {
+        False -> retry(s)
+        True -> {
+          io.println("IRC upstream registered")
+          welcome(
+            State(
+              ..s,
+              registered: True,
+              nick: nick,
+              delay: 1,
+              ping_at: now() + 45,
+              upstream_deadline: now() + 120,
+            ),
+          )
+        }
+      }
     }
     _, "432", _ | _, "433", _ | _, "464", _ | _, "465", _ if !s.registered ->
       retry(s)
@@ -315,10 +354,13 @@ fn upstream(s: State, m: Message, limit: Int) -> State {
             Error(_) -> detach(s)
           }
       }
-      case s.down, m.command {
-        None, "PRIVMSG" | None, "NOTICE" ->
-          State(..s, missed: list.take([m, ..s.missed], limit))
-        _, _ -> s
+      case s.down, m.command, m.params {
+        None, "PRIVMSG", [_, _] | None, "NOTICE", [_, _] if limit > 0 ->
+          case gleam_irc.format(m) {
+            Ok(line) -> State(..s, missed: list.take([line, ..s.missed], limit))
+            Error(_) -> s
+          }
+        _, _, _ -> s
       }
     }
   }
@@ -328,24 +370,41 @@ fn without(channels: List(String), channel: String) {
   list.filter(channels, fn(c) { casefold(c) != casefold(channel) })
 }
 
+fn forget(s: State, channel: String) -> State {
+  State(
+    ..s,
+    channels: without(s.channels, channel),
+    wanted: without(s.wanted, channel),
+    pending: without(s.pending, channel),
+  )
+}
+
 fn track(s: State, m: Message) -> State {
   let own = case m.prefix {
     Some(p) -> casefold(p.nick) == casefold(s.nick)
     None -> False
   }
   case m.command, m.params {
-    "NICK", [nick] if own -> State(..s, nick: nick)
+    "NICK", [nick] if own ->
+      case server.valid_nick(nick) {
+        True -> State(..s, nick: nick)
+        False -> s
+      }
     "JOIN", [channel, ..] if own ->
-      State(
-        ..s,
-        channels: list.take([channel, ..without(s.channels, channel)], 100),
-        pending: without(s.pending, channel),
-      )
-    "PART", [channel, ..] if own ->
-      State(..s, channels: without(s.channels, channel))
+      case server.valid_channel(channel) {
+        False -> s
+        True ->
+          State(
+            ..s,
+            wanted: list.take([channel, ..without(s.wanted, channel)], 100),
+            channels: list.take([channel, ..without(s.channels, channel)], 100),
+            pending: without(s.pending, channel),
+          )
+      }
+    "PART", [channel, ..] if own -> forget(s, channel)
     "KICK", [channel, target, ..] ->
       case casefold(target) == casefold(s.nick) {
-        True -> State(..s, channels: without(s.channels, channel))
+        True -> forget(s, channel)
         False -> s
       }
     _, _ -> s

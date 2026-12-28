@@ -8,13 +8,19 @@ import gleam_irc/daemon
 pub fn main() -> Nil {
   let started = {
     use path <- result.try(config.environment("IRC_CONFIG"))
-    use config <- result.try(config.load(path))
-    daemon.start(config.state, config.port)
+    use settings <- result.try(config.load(path))
+    use binding <- result.try(config.binding())
+    use listener <- result.try(daemon.start_on(
+      settings.state,
+      settings.port,
+      binding,
+    ))
+    Ok(#(listener.0, listener.1, binding))
   }
   case started {
-    Ok(#(listener, port)) -> {
+    Ok(#(listener, port, binding)) -> {
       io.println(
-        "IRC loopback listener started on 127.0.0.1:" <> int.to_string(port),
+        config.listener_name(binding, "listener") <> int.to_string(port),
       )
       daemon.wait(listener)
     }

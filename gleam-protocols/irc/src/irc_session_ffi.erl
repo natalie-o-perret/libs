@@ -1,38 +1,38 @@
 %% Only the owner touches the upstream. Stalled local logins cannot block
-%% upstream PING handling. One bounded handshake may be in flight at a time.
+%% upstream PING handling. A bounded pool handles local registrations.
 -module(irc_session_ffi).
 -export([start/2, arm/1, event/3, now_seconds/0]).
 
 start(Listener, Credential) ->
     Owner = self(),
-    {Pid, _} = spawn_monitor(fun() -> accept(Owner, Listener, Credential) end),
+    {Pid, _} = irc_transport_ffi:acceptors(Listener, fun(L) -> accept(Owner, L, Credential) end),
     erlang:send_after(1000, Owner, session_tick),
     Pid.
 
 accept(Owner, Listener, Credential) ->
-    case gen_tcp:accept(Listener) of
+    case irc_transport_ffi:accept_client(Listener) of
         {ok, S} ->
             case authenticate(S, Credential) of
                 {ok, _} ->
-                    case gen_tcp:controlling_process(S, Owner) of
+                    case irc_transport_ffi:handoff(S, Owner) of
                         ok ->
                             Owner ! {attach, self(), S},
-                            receive accepted -> ok after 10000 -> gen_tcp:close(S) end;
-                        _ -> gen_tcp:close(S)
+                            receive accepted -> ok after 10000 -> irc_transport_ffi:close(S) end;
+                        _ -> irc_transport_ffi:close(S)
                     end;
                 _ ->
-                    gen_tcp:send(S, <<"ERROR :Registration failed\r\n">>),
-                    gen_tcp:close(S)
+                    irc_transport_ffi:send(S, <<"ERROR :Registration failed\r\n">>),
+                    irc_transport_ffi:close(S)
             end,
             accept(Owner, Listener, Credential);
         _ -> ok
     end.
 
 authenticate(S, Credential) ->
-    case inet:setopts(S, [{send_timeout, 250}]) of
+    case irc_transport_ffi:setopts(S, [{send_timeout, 250}]) of
         ok ->
-            {ok, Timer} = timer:apply_after(30000, gen_tcp, close, [S]),
-            try gleam_irc@bouncer:authenticate({tcp, S}, Credential)
+            {ok, Timer} = timer:apply_after(30000, irc_transport_ffi, close, [S]),
+            try gleam_irc@bouncer:authenticate(S, Credential)
             after timer:cancel(Timer) end;
         Error -> Error
     end.
@@ -44,9 +44,9 @@ arm({tls, S}) -> ssl:setopts(S, [{active, once}]) =:= ok.
 
 event(Acceptor, Up, Down) ->
     receive
-        {attach, Acceptor, S} ->
-            Acceptor ! accepted,
-            {attached, {tcp, S}};
+        {attach, Worker, Socket} ->
+            Worker ! accepted,
+            {attached, Socket};
         {'DOWN', _, process, Acceptor, _} -> stopped;
         session_tick ->
             erlang:send_after(1000, self(), session_tick),
