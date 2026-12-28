@@ -1,0 +1,140 @@
+namespace media
+
+@derive(Copy, Eq)
+pub enum Error { NotFile, InvalidData, MissingStream, TooLarge, ToolFailed, TimedOut }
+
+/// A missing stream has an empty codec name and zero dimensions or audio parameters.
+@derive(std.Json, Eq)
+pub struct Info {
+    pub kind: str,
+    pub width: u64 = 0, pub height: u64 = 0,
+    pub sample_rate: u64 = 0, pub channels: u64 = 0,
+    pub video_codec: str = "", pub audio_codec: str = "",
+}
+
+@derive(std.Json, Copy)
+priv struct Disposition { attached_pic: u64 = 0 }
+
+@derive(std.Json)
+priv struct Stream {
+    index: u64, codec_type: str, codec_name: str = "",
+    width: u64 = 0, height: u64 = 0, sample_rate: str = "", channels: u64 = 0,
+    disposition: Disposition,
+}
+
+@derive(std.Json)
+priv struct Format { format_name: str }
+
+@derive(std.Json)
+priv struct Probe { streams: Vec<Stream>, format: Format }
+
+priv struct Selection { info: Info, video: u64 = 0, audio: u64 = 0 }
+
+priv fn select_streams(json: str) -> Selection fails { Error } {
+    let probe = try { std.json.decode<Probe>(json)? } catch { _ => fail Error.InvalidData }
+    if probe.format.format_name.is_empty() { fail Error.InvalidData }
+    let chosen = Selection { info: Info { kind: "audio" } }
+    for stream in probe.streams {
+        if stream.codec_type == "video" && stream.disposition.attached_pic == 0 && chosen.info.video_codec.is_empty() {
+            if stream.codec_name.is_empty() || stream.width == 0 || stream.height == 0 { fail Error.InvalidData }
+            let format = probe.format.format_name
+            chosen.info.kind = if format == "png_pipe" || format == "jpeg_pipe" || format == "webp_pipe" { "image" } else { "video" }
+            chosen.info.video_codec = stream.codec_name.clone()
+            chosen.info.width = stream.width
+            chosen.info.height = stream.height
+            chosen.video = stream.index
+        }
+        if stream.codec_type == "audio" && chosen.info.audio_codec.is_empty() {
+            let rate = std.num.parse_u64(stream.sample_rate) ?? 0
+            if stream.codec_name.is_empty() || rate == 0 || stream.channels == 0 { fail Error.InvalidData }
+            chosen.info.audio_codec = stream.codec_name.clone()
+            chosen.info.sample_rate = rate
+            chosen.info.channels = stream.channels
+            chosen.audio = stream.index
+        }
+    }
+    if chosen.info.video_codec.is_empty() && chosen.info.audio_codec.is_empty() { fail Error.MissingStream }
+    chosen
+}
+
+// An absolute path cannot be mistaken for an option, pipe or URL.
+priv fn local_file(path: str) -> str needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    if path.is_empty() || path.contains("\u{0}") { fail Error.NotFile }
+    let file = std.sys.Fs.resolve(path)?
+    if std.sys.Fs.stat(file)?.kind != .File { fail Error.NotFile }
+    file
+}
+
+priv fn capture(cmd: std.sys.Command, limit: u64) -> Vec<u8>
+    needs { std.sys.Process } fails { Error, std.sys.IoError } {
+    let result = std.sys.run_bytes(cmd, limit)?
+    if result.timed_out { fail Error.TimedOut }
+    if result.truncated { fail Error.TooLarge }
+    if result.status != (std.sys.Exit.Code { code: 0 }) || result.spawn.is_some() { fail Error.ToolFailed }
+    let std.sys.BytesOutput { stdout, .. } = move result
+    move stdout
+}
+
+priv fn command(tool: str, args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(tool)
+    std.sys.timeout(mut cmd, 30000000000)
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    cmd
+}
+
+priv fn add_input(mut cmd: std.sys.Command, file: str) {
+    for arg in ["-v", "error", "-threads", "1", "-protocol_whitelist", "file", "-format_whitelist",
+                "png_pipe,jpeg_pipe,webp_pipe,wav,flac,mp3,ogg,mov,matroska,webm,avi", "-i", file.clone()] {
+        std.sys.arg(mut cmd, arg)
+    }
+}
+
+priv fn probe(file: str) -> Selection needs { std.sys.Process } fails { Error, std.sys.IoError } {
+    let cmd = command("ffprobe", ["-show_entries",
+        "stream=index,codec_type,codec_name,width,height,sample_rate,channels:stream_disposition=attached_pic:format=format_name",
+        "-of", "json"])
+    add_input(mut cmd, file)
+    let bytes = capture(cmd, 1048576)?
+    select_streams(bytes.to_str() ?? "")?
+}
+
+/// Inspect the first non-cover video and the first audio stream.
+pub fn info(path: str) -> Info needs { std.sys.Fs, std.sys.Process } fails { Error, std.sys.IoError } {
+    probe(local_file(path)?)?.info.clone()
+}
+
+priv fn decode(file: str, index: u64, output: Vec<str>, limit: u64) -> Vec<u8>
+    needs { std.sys.Process } fails { Error, std.sys.IoError } {
+    let cmd = command("ffmpeg", ["-hide_banner", "-nostdin", "-xerror", "-noautorotate"])
+    add_input(mut cmd, file)
+    for arg in ["-map", "0:${index}", "-threads", "1"] { std.sys.arg(mut cmd, arg) }
+    for arg in output { std.sys.arg(mut cmd, arg) }
+    std.sys.arg(mut cmd, "pipe:1")
+    let bytes = capture(cmd, limit)?
+    if bytes.is_empty() { fail Error.InvalidData }
+    move bytes
+}
+
+/// Decode one RGB24 frame in coded orientation, with no row padding.
+pub fn frame(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { Error, std.sys.IoError } {
+    let file = local_file(path)?
+    let track = probe(file)?
+    if track.info.video_codec.is_empty() { fail Error.MissingStream }
+    if track.info.width > 134217728 / 3 / track.info.height { fail Error.TooLarge }
+    let size = track.info.width * track.info.height * 3
+    let bytes = decode(file, track.video, ["-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo"], size)?
+    if bytes.len() != size { fail Error.InvalidData }
+    move bytes
+}
+
+/// Decode up to one second of interleaved little-endian signed 16-bit samples.
+pub fn audio(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { Error, std.sys.IoError } {
+    let file = local_file(path)?
+    let track = probe(file)?
+    if track.info.audio_codec.is_empty() { fail Error.MissingStream }
+    if track.info.sample_rate > 134217728 / 2 / track.info.channels { fail Error.TooLarge }
+    let stride = track.info.channels * 2
+    let bytes = decode(file, track.audio, ["-t", "1", "-c:a", "pcm_s16le", "-f", "s16le"], track.info.sample_rate * stride)?
+    if bytes.len() % stride != 0 { fail Error.InvalidData }
+    move bytes
+}

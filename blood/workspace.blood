@@ -2,7 +2,7 @@ Workspace {
     members: [
         "api-docs", "api-docs/examples/tasks",
         "data", "data/anonymize", "data/barcode",
-        "functionalish",
+        "functionalish", "media",
         "protocols/ftp", "protocols/ftp/ftpd", "protocols/http",
         "protocols/irc", "protocols/irc/apps", "protocols/mail",
         "protocols/sftp", "protocols/sftp/stdio",

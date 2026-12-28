@@ -28,6 +28,7 @@ jobs:
           - gleam-protocols/torrent
           - gleam-sql
           - gleam-data
+          - gleam-media
     defaults:
       run:
         working-directory: gleam/${{ matrix.package }}

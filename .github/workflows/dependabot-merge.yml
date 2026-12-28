@@ -2,7 +2,7 @@ name: Merge Dependabot
 
 "on":
   workflow_run:
-    workflows: [Automation, Blood, Clojure, Clojure benchmarks, Conformance, Gleam, Go API docs, Go CI, Roc]
+    workflows: [Automation, Blood, Clojure, Clojure benchmarks, Conformance, Gleam, Go API docs, Go CI, Media, Roc]
     types: [completed]
     branches: ['dependabot/**']
   # Retry late status reports, approvals and missed completion events.

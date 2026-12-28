@@ -10,7 +10,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
-for pkg in api-docs data tui protocols/ftp protocols/http protocols/irc protocols/mail protocols/sftp protocols/torrent; do
+for pkg in api-docs data media tui protocols/ftp protocols/http protocols/irc protocols/mail protocols/sftp protocols/torrent; do
     echo "Bundling $pkg"
     src="$tmp/$pkg/src"
     check="$tmp/$pkg/check"
