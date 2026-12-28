@@ -1,4 +1,4 @@
-import pf.Duration
+import Endpoint
 import pf.Monotonic
 import pf.Stdout
 import pf.Tcp
@@ -13,7 +13,7 @@ ClientApp :: [].{
 			return Err(InvalidPort)
 		}
 		started = Irc.Client.start({ nick, user: "roc", real_name: "roc-libs client" })?
-		connection = Tcp.connect!("127.0.0.1", port, { connect_timeout: Duration.seconds(2), io_timeout: Duration.seconds(2) })?.with_line_limit(4608)
+		connection = Endpoint.connect!(port)?
 		pass = Irc.format({ command: "PASS", params: [password], prefix: NoPrefix, tags: Dict.empty() })
 		_ = Net.write!(connection, started.send.prepend(pass))?
 		loop!(connection, started.state, commands, Monotonic.now!())

@@ -4,9 +4,10 @@ import pf.File
 import pf.Path
 import pf.Random
 import irc.Irc
+import Endpoint
 
 BouncerStore :: [].{
-	Store : [Memory, Disk({ path : Path, owner : Str, port : U16 })]
+	Store : [Memory, Disk({ path : Path, owner : Str, port : U16, network : Str })]
 	Loaded : [Fresh, Restore(Irc.Snapshot.State)]
 	open! : Str, U16 => Try(Store, _)
 	open! = |owner, port| match Env.var!("IRC_HISTORY_FILE") {
@@ -16,14 +17,15 @@ BouncerStore :: [].{
 			if value.to_str_try().ok_or("") == "" {
 				return Err(InvalidHistoryPath)
 			}
-			Ok(Disk({ path: Path.absolute!(Path.from_os_str(value))?, owner, port }))
+			network = prefix(Endpoint.upstream!({})?)
+			Ok(Disk({ path: Path.absolute!(Path.from_os_str(value))?, owner, port, network }))
 		}
 	}
 
 	load! : Store => Try(Loaded, _)
 	load! = |store| match store {
 		Memory => Ok(Fresh)
-		Disk({ path, owner, port }) => match Path.type!(path) {
+		Disk({ path, owner, port, network }) => match Path.type!(path) {
 			Err(PathErr(NotFound, _)) => Ok(Fresh)
 			Err(err) => Err(err)
 			Ok(IsFile) => {
@@ -37,7 +39,10 @@ BouncerStore :: [].{
 					return Err(InvalidSnapshot)
 				}
 				text = Str.from_utf8(bytes) ? |_| InvalidSnapshot
-				Ok(Restore(Irc.Snapshot.decode(owner, port, text)?))
+				if !text.starts_with(network) {
+					return Err(InvalidSnapshot)
+				}
+				Ok(Restore(Irc.Snapshot.decode(owner, port, text.drop_prefix(network))?))
 			}
 			Ok(_) => Err(InvalidHistoryPath)
 		}
@@ -54,9 +59,12 @@ BouncerStore :: [].{
 	save! : Store, Irc.Bouncer.State => Try({}, _)
 	save! = |store, core| match store {
 		Memory => Ok({})
-		Disk({ path, owner, port }) => {
+		Disk({ path, owner, port, network }) => {
 			state = { nick: core.upstream.nick, history: core.history, channels: core.channels }
-			text = Irc.Snapshot.encode(owner, port, state)?
+			text = network.concat(Irc.Snapshot.encode(owner, port, state)?)
+			if text.count_utf8_bytes() > Irc.Snapshot.limit {
+				return Err(InvalidSnapshot)
+			}
 			seed = Random.seed_u64!()?
 			dir = Path.parent(path).ok_or(".")
 			temp = Path.join(dir, ".irc-${seed.to_str()}.tmp")
@@ -76,3 +84,11 @@ replace! = |writer, temp, path, text| {
 	_ = writer.flush!()?
 	Path.rename!(temp, path)
 }
+
+## Existing loopback snapshots have no network header. Never load them
+## under a different host or transport even if the nick and port match.
+prefix : Str -> Str
+prefix = |host| if (host == "127.0.0.1") "" else "roc-irc-network-v1\n${host}\n"
+
+expect prefix("127.0.0.1") == ""
+expect prefix("tls://a").starts_with(prefix("tls://ab")) == False

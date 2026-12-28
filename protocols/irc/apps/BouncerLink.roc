@@ -1,11 +1,11 @@
 ## Own upstream registration here. Reconnects never resend user messages.
-import pf.Duration
 import pf.Monotonic
 import pf.Sleep
 import pf.Tcp
 import irc.Irc
 import Net
 import BouncerStore
+import Endpoint
 
 BouncerLink :: [].{
 	Config : { port : U16, credential : Str, store : BouncerStore.Store }
@@ -31,9 +31,15 @@ BouncerLink :: [].{
 	connect! : Config, Str => Try(Link, _)
 	connect! = |config, nick| {
 		started = Irc.Bouncer.start({ nick, user: "roc", real_name: "roc-libs bouncer" }, "bouncer.local", 100)?
-		socket = Tcp.connect!("127.0.0.1", config.port, { connect_timeout: Duration.seconds(2), io_timeout: Duration.seconds(2) })?.with_line_limit(4608)
-		pass = Irc.format({ command: "PASS", params: [config.credential], prefix: NoPrefix, tags: Dict.empty() })
-		_ = Net.write!(socket, started.upstream.prepend(pass))?
+		socket = Endpoint.connect!(config.port)?
+		# Never send the device credential to an external network by default.
+		registration = if config.credential == "" {
+			started.upstream
+		} else {
+			pass = Irc.format({ command: "PASS", params: [config.credential], prefix: NoPrefix, tags: Dict.empty() })
+			started.upstream.prepend(pass)
+		}
+		_ = Net.write!(socket, registration)?
 		core = register!(started.state, socket, Monotonic.now!())?
 		Ok({ socket, core })
 	}

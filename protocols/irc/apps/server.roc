@@ -11,11 +11,12 @@ import irc.Irc
 import ServerPeers
 import ServerAuth
 import Settings
+import Endpoint
 
 main! = |args| match Settings.words(args)? {
 	[port] => {
 		auth = ServerAuth.read!({})?
-		listener = Tcp.listen!("127.0.0.1", U16.from_str(port) ? |_| InvalidPort, Duration.seconds(2))?
+		listener = Endpoint.listen!(U16.from_str(port) ? |_| InvalidPort)?
 		_ = Stdout.line!("LISTEN ${listener.local_port!()?.to_str()}")?
 		loop!(listener, auth)
 	}
@@ -40,7 +41,7 @@ loop! = |listener, auth| {
 				$next_id = $next_id + 1
 			}
 			Ok(connection) => {
-				_ = connection.write_utf8!("ERROR :Server full\r\n") ?? {}
+				_ = connection.with_timeout(Duration.millis(20)).write_utf8!("ERROR :Server full\r\n") ?? {}
 			}
 			Err(TcpErr(TimedOut)) => {}
 			Err(err) => {
