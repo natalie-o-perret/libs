@@ -7,6 +7,7 @@ package osfs
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,9 +36,23 @@ func New(root string) *FS {
 	return &FS{root: abs, handles: map[server.FileHandle]*os.File{}}
 }
 
-func (f *FS) join(path string) string {
-	rel := strings.TrimPrefix(path, "/")
-	return filepath.Join(f.root, rel)
+// Let os.Root resolve each component relative to the configured directory.
+// Opening per operation keeps New free of descriptors that callers must close.
+func (f *FS) withRoot(action func(*os.Root) error) error {
+	root, err := os.OpenRoot(f.root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return action(root)
+}
+
+func relative(name string) string {
+	name = strings.TrimLeft(name, "/")
+	if name == "" {
+		return "."
+	}
+	return filepath.FromSlash(name)
 }
 
 func (f *FS) newHandle(file *os.File) server.FileHandle {
@@ -66,10 +81,20 @@ func (f *FS) drop(h server.FileHandle) {
 }
 
 func statToFileStat(name string, fi os.FileInfo) server.FileStat {
+	// Version 3 sends POSIX file type bits together with the permissions.
+	mode := uint32(fi.Mode().Perm())
+	switch {
+	case fi.IsDir():
+		mode |= 0o040000
+	case fi.Mode().IsRegular():
+		mode |= 0o100000
+	case fi.Mode()&os.ModeSymlink != 0:
+		mode |= 0o120000
+	}
 	return server.FileStat{
 		Name:  name,
 		Size:  uint64(fi.Size()),
-		Mode:  uint32(fi.Mode().Perm()),
+		Mode:  mode,
 		IsDir: fi.IsDir(),
 		Mtime: fi.ModTime().Unix(),
 		UID:   0,
@@ -79,7 +104,12 @@ func statToFileStat(name string, fi os.FileInfo) server.FileStat {
 
 // Stat implements server.Backend.
 func (f *FS) Stat(path string) (server.FileStat, error) {
-	fi, err := os.Stat(f.join(path))
+	var fi os.FileInfo
+	err := f.withRoot(func(root *os.Root) error {
+		var err error
+		fi, err = root.Stat(relative(path))
+		return err
+	})
 	if err != nil {
 		return server.FileStat{}, err
 	}
@@ -88,7 +118,12 @@ func (f *FS) Stat(path string) (server.FileStat, error) {
 
 // Lstat implements server.Backend.
 func (f *FS) Lstat(path string) (server.FileStat, error) {
-	fi, err := os.Lstat(f.join(path))
+	var fi os.FileInfo
+	err := f.withRoot(func(root *os.Root) error {
+		var err error
+		fi, err = root.Lstat(relative(path))
+		return err
+	})
 	if err != nil {
 		return server.FileStat{}, err
 	}
@@ -98,7 +133,6 @@ func (f *FS) Lstat(path string) (server.FileStat, error) {
 // Open implements server.Backend. The flags argument is a bitmask
 // of the sftp.OpenRead/Write/Append/Create/Trunc/Excl constants.
 func (f *FS) Open(path string, flags uint32) (server.FileHandle, error) {
-	full := f.join(path)
 	oflags := 0
 	if flags&sftp.OpenRead != 0 {
 		oflags |= os.O_RDONLY
@@ -121,7 +155,12 @@ func (f *FS) Open(path string, flags uint32) (server.FileHandle, error) {
 	if flags&sftp.OpenExcl != 0 {
 		oflags |= os.O_EXCL
 	}
-	file, err := os.OpenFile(full, oflags, 0o644)
+	var file *os.File
+	err := f.withRoot(func(root *os.Root) error {
+		var err error
+		file, err = root.OpenFile(relative(path), oflags, 0o644)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
@@ -164,38 +203,49 @@ func (f *FS) Close(h server.FileHandle) error {
 
 // Readdir implements server.Backend.
 func (f *FS) Readdir(path string) ([]server.FileStat, error) {
-	full := f.join(path)
-	entries, err := os.ReadDir(full)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]server.FileStat, 0, len(entries))
-	for _, e := range entries {
-		fi, err := e.Info()
+	var out []server.FileStat
+	err := f.withRoot(func(root *os.Root) error {
+		entries, err := fs.ReadDir(root.FS(), relative(path))
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, statToFileStat(e.Name(), fi))
-	}
-	return out, nil
+		for _, e := range entries {
+			fi, err := e.Info()
+			if err != nil {
+				return err
+			}
+			out = append(out, statToFileStat(e.Name(), fi))
+		}
+		return nil
+	})
+	return out, err
 }
 
 // Mkdir implements server.Backend.
 func (f *FS) Mkdir(path string) error {
-	return os.MkdirAll(f.join(path), 0o755)
+	return f.withRoot(func(root *os.Root) error { return root.MkdirAll(relative(path), 0o755) })
 }
 
 // Rmdir implements server.Backend.
 func (f *FS) Rmdir(path string) error {
-	return os.RemoveAll(f.join(path))
+	return f.withRoot(func(root *os.Root) error {
+		info, err := root.Lstat(relative(path))
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return errors.New("sftp: not a directory")
+		}
+		return root.Remove(relative(path))
+	})
 }
 
 // Remove implements server.Backend.
 func (f *FS) Remove(path string) error {
-	return os.Remove(f.join(path))
+	return f.withRoot(func(root *os.Root) error { return root.Remove(relative(path)) })
 }
 
 // Rename implements server.Backend.
 func (f *FS) Rename(from, to string) error {
-	return os.Rename(f.join(from), f.join(to))
+	return f.withRoot(func(root *os.Root) error { return root.Rename(relative(from), relative(to)) })
 }

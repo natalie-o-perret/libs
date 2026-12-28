@@ -1,35 +1,57 @@
-// Command sftpd is a standalone SFTP server. It listens for SSH
-// connections, authenticates users with a static user/password
-// list, and exposes the configured filesystem via the sftp
-// subsystem.
-//
-//	sftpd -addr :2022 -root /srv/files
-//
-// Configuration is read from a TOML file passed via -config.
-//
-// Authentication uses password auth (golang.org/x/crypto/ssh).
-// Host keys are loaded with -hostkey.
+// Command sftpd serves a single configured account on an SSH subsystem.
+// Set SFTP_USER and SFTP_PASSWORD. The listener defaults to loopback.
+// Supply a dedicated file root and a host private key outside that root.
 package main
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"flag"
 	"io"
 	"log"
 	"net"
 	"os"
+	"strings"
 
 	"github.com/natalie-o-perret/go-libs/protocols/sftp/server"
 	"github.com/natalie-o-perret/go-libs/protocols/sftp/server/backend/osfs"
 	"golang.org/x/crypto/ssh"
 )
 
+func serverConfig(user, password string) (*ssh.ServerConfig, error) {
+	if strings.TrimSpace(user) == "" || password == "" {
+		return nil, errors.New("set SFTP_USER and SFTP_PASSWORD")
+	}
+	expected := sha256.Sum256([]byte(password))
+	return &ssh.ServerConfig{
+		PasswordCallback: func(conn ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			digest := sha256.Sum256(pass)
+			if subtle.ConstantTimeCompare(digest[:], expected[:]) == 1 && conn.User() == user {
+				return &ssh.Permissions{}, nil
+			}
+			return nil, errors.New("authentication failed")
+		},
+	}, nil
+}
+
 func main() {
-	addr := flag.String("addr", ":2022", "listen address")
-	root := flag.String("root", ".", "filesystem root")
+	addr := flag.String("addr", "127.0.0.1:2022", "listen address")
+	root := flag.String("root", "", "dedicated filesystem root (required)")
 	hostKey := flag.String("hostkey", "", "path to host private key (required)")
 	flag.Parse()
 
+	srvCfg, err := serverConfig(os.Getenv("SFTP_USER"), os.Getenv("SFTP_PASSWORD"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *root == "" {
+		log.Fatal("-root is required")
+	}
+	info, err := os.Stat(*root)
+	if err != nil || !info.IsDir() {
+		log.Fatal("-root must be an existing directory")
+	}
 	if *hostKey == "" {
 		log.Fatal("-hostkey is required")
 	}
@@ -42,21 +64,13 @@ func main() {
 		log.Fatalf("parse host key: %v", err)
 	}
 
-	srvCfg := &ssh.ServerConfig{
-		PasswordCallback: func(_ ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
-			if string(pass) == "demo" {
-				return &ssh.Permissions{}, nil
-			}
-			return nil, errors.New("password rejected")
-		},
-	}
 	srvCfg.AddHostKey(signer)
 
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatalf("listen: %v", err)
 	}
-	log.Printf("sftpd listening on %s, root %s", *addr, *root)
+	log.Printf("sftpd listening on %s, root %s", listener.Addr(), *root)
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
