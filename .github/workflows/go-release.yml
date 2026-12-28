@@ -2,6 +2,8 @@
 name: Go releases
 
 "on":
+  repository_dispatch:
+    types: [dependabot-go-release]
   push:
     branches: [main]
     paths:
@@ -23,6 +25,6 @@ jobs:
           persist-credentials: false
       - run: bash .github/scripts/go/release.sh
         env:
-          BEFORE_SHA: ${{ github.event.before }}
+          BEFORE_SHA: ${{ github.event.before || github.event.client_payload.before }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

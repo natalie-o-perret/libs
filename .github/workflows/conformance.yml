@@ -1,6 +1,8 @@
 name: Conformance
 
 "on":
+  repository_dispatch:
+    types: [dependabot-conformance]
   push:
     branches: [main]
     paths:

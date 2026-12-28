@@ -49,6 +49,18 @@ Open a pull request against `main`. A change spanning multiple languages can
 be reviewed together. CI runs the workflows for the affected directories.
 Keep test fixtures and examples alongside the packages they exercise.
 
+## Dependency updates
+
+[Merge Dependabot](.github/workflows/dependabot-merge.yml) merges updates of
+any version targeting `main` once every applicable PR workflow and reported
+check or status succeeds on the current head. Only same-repository Dependabot
+PRs with verified bot commits qualify. A manual commit, a change request or
+a merge restriction keeps the PR open.
+
+The job reads its policy from `main`, checks the exact SHA again at merge
+time and explicitly starts the affected post-merge workflows, including Go
+releases. It retries hourly and can be run manually from Actions on `main`.
+
 ## Licence
 
 [MIT](LICENSE). The individual packages retain their original licences and

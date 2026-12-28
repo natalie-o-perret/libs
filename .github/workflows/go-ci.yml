@@ -2,6 +2,8 @@
 name: Go CI
 
 "on":
+  repository_dispatch:
+    types: [dependabot-go-ci]
   push:
     branches: [main]
     paths:
