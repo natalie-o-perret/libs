@@ -5,13 +5,13 @@ priv linear struct Front {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { irc.transport.OpenSSL, std.sys.Host } {
         let ok: Option<()> = try run()
         if ok.is_some() { 0 } else { std.sys.Stdio.eprintln("IRC bouncer stopped. Check arguments, credentials and upstream connection."); 1 }
     }
 }
 
-priv fn close_front(move front: Front) needs { std.sys.Net } {
+priv fn close_front(move front: Front) needs { irc.transport.OpenSSL, std.sys.Net } {
     let Front { connection, .. } = move front
     let _ = irc.transport.close(move connection)
 }
@@ -26,7 +26,7 @@ priv fn apply(mut state: irc.bouncer.State, result: irc.bouncer.Output, mut upst
     }
 }
 
-priv fn run() needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Fs, std.sys.Dns, std.sys.TlsRoots }
+priv fn run() needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Fs, std.sys.Dns, std.sys.TlsRoots }
     fails { irc.Error, std.sys.IoError, std.os.Errno } {
     let args = std.os.args()
     if args.len() == 1 && args[0] == "--help" {
@@ -95,7 +95,7 @@ priv fn run() needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, st
 }
 
 priv fn tick(mut state: irc.bouncer.State, mut front: Vec<Front>, mut upstream: irc.transport.Connection, auth: irc.config.Credentials)
-    needs { std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
+    needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
     for peer in mut front {
     if peer.closing { peer.connection.flush()?; return }
     let now = std.sys.Clock.now()

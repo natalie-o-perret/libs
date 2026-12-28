@@ -30,14 +30,14 @@ The migration is in progress. [PORTING.md](PORTING.md) tracks coverage and block
 Package READMEs describe implemented APIs and limits.
 Blood's existing JSON types, SQL adapters and transaction helpers are reused rather than duplicated.
 
-Blood and its cryptography/TLS are pre-alpha and unaudited.
+IRC uses the system OpenSSL 3 library. The Blood SDK and its native cryptography remain pre-alpha and unaudited.
 Don't use these network applications in production.
 
 ## Run IRC locally
 
-After fetching dependencies, run `bash protocols/irc/build.sh`.
+Install the OpenSSL 3 development files and CA certificates. After fetching dependencies, run `bash protocols/irc/build.sh`.
 The [native IRC walkthrough](protocols/irc#native-applications) connects the interactive client through the bouncer to the server.
-It also covers TLS, named accounts, file and SQLite history, and XDCC.
+It also covers verified remote TLS, optional mutual TLS, named accounts, file and SQLite history, and XDCC.
 
 ## Use
 
@@ -51,7 +51,7 @@ blood pkg add github:natalie-o-perret/blood-libs --branch main --path data --nam
 
 Needs [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), also pinned in CI,
 and Clang 16 or newer plus lld for native tests.
-Integration scripts also use Python 3 and Node.js.
+Integration scripts also use Python 3 and Node.js. On Debian or Ubuntu, install `libssl-dev openssl ca-certificates` for the IRC builds and tests.
 Barcode tests also need ZXing-C++ 3.1.1 development headers and its shared library.
 See [the barcode setup](data/barcode#native-dependency) for compiler search paths.
 The root `workspace.blood` links all packages.

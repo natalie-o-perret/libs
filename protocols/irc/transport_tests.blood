@@ -27,7 +27,7 @@ test "credentials validate accounts without fallback or duplicate tokens" {
 }
 
 test "native loopback socket registration and buffered PING" {
-    provide { std.sys.Host } {
+    provide { irc.transport.OpenSSL, std.sys.Host } {
         let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
         defer { let _ = try std.sys.Net.close(move listener) }
         let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(std.sys.Net.local_port(listener)?), .Some(std.os.Timespec { sec: 2, nsec: 0 }))?
@@ -107,7 +107,7 @@ test "DCC native sender consumes cumulative ACKs and detects short transfers" {
 }
 
 test "native transport bounds queued writes and enforces the total write deadline" {
-    provide { std.sys.Host } {
+    provide { irc.transport.OpenSSL, std.sys.Host } {
         provide { std.sys.Clock.Test } {
             let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
             defer { let _ = try std.sys.Net.close(move listener) }

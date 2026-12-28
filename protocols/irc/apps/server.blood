@@ -19,18 +19,18 @@ priv fn close_listener(move listener: Listener) needs { std.sys.Net } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { irc.transport.OpenSSL, std.sys.Host } {
         let ok: Option<()> = try run(false)
         if ok.is_some() { 0 } else { std.sys.Stdio.eprintln("IRC server stopped. Check arguments, credentials and listener availability."); 1 }
     }
 }
 
-priv fn close_peer(move peer: Peer) needs { std.sys.Net } {
+priv fn close_peer(move peer: Peer) needs { irc.transport.OpenSSL, std.sys.Net } {
     let Peer { connection, .. } = move peer
     let _ = irc.transport.close(move connection)
 }
 
-pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Random }
+pub fn run(full: bool) needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Random }
     fails { irc.Error, std.sys.IoError, std.os.Errno } {
     let args = std.os.args()
     if args.len() == 1 && args[0] == "--help" {
@@ -54,9 +54,9 @@ pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.
         if config.tls_listen.is_empty() { fail irc.Error.InvalidConfig }
         .Some(irc.config.operators(auth, text)?)
     } else { .None }
-    let identities = Vec.new_linear<tls.TlsServer>()
+    let identities = Vec.new_linear<irc.transport.ServerConfig>()
     defer { Vec.drain_with(move identities) { move identity => identity.close() } }
-    if !config.tls_listen.is_empty() { identities.push_linear(irc.transport.server_config(config.tls_cert_file, config.tls_key_file)?) }
+    if !config.tls_listen.is_empty() { identities.push_linear(irc.transport.server_config(config.tls_cert_file, config.tls_key_file, config.client_ca_file)?) }
     let archives = Vec.new_linear<irc.history.Database>()
     defer { Vec.drain_with(move archives) { move archive => { let _ = archive.close() } } }
     let history = irc.history.Store { limit: config.history_limit }
@@ -152,7 +152,7 @@ pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.
 }
 
 priv fn tick(mut peer: Peer, mut router: Router, auth: irc.config.Credentials, operators: Option<irc.config.Credentials>, config: irc.settings.Server) -> Vec<irc.room.Delivery>
-    needs { std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
+    needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
     let now = std.sys.Clock.now()
     if peer.closing { peer.connection.flush()?; return [] }
     if peer.session.phase != .Ready && now - peer.accepted >= 10000000000 || now - peer.active >= config.ping_interval_ns + config.ping_timeout_ns { peer.closing = true; return [] }

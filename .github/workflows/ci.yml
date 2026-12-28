@@ -95,7 +95,7 @@ jobs:
               blood build ftpd.main -o "$RUNNER_TEMP/ftpd"
               python3 protocols/ftp/e2e.py "$RUNNER_TEMP/ftpd"
               python3 protocols/ftp/append_e2e.py "$RUNNER_TEMP/ftpd"
-          - name: IRC loopback integration
+          - name: IRC loopback and OpenSSL integration
             command: bash protocols/irc/tests/run.sh
           - name: Benchmarks
             command: blood bench --samples 5 --warmup-ms 10 --min-ms 10 --save "$RUNNER_TEMP/benchmarks.json"
@@ -111,7 +111,7 @@ jobs:
       - name: Use shared toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang lld libc6-dev python3 nodejs
+          sudo apt-get install -y --no-install-recommends clang lld libc6-dev libssl-dev openssl ca-certificates python3 nodejs
           mkdir -p "$RUNNER_TEMP/toolchain/blood"
           tar -xzf "$RUNNER_TEMP/blood-sdk.tar.gz" -C "$RUNNER_TEMP/toolchain/blood"
           tar -xzf "$RUNNER_TEMP/zxing-native.tar.gz" -C "$RUNNER_TEMP/toolchain"
