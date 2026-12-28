@@ -1,5 +1,5 @@
 -module(irc_config_ffi).
--export([environment/1, read_file/1, fail/1]).
+-export([environment/1, optional/1, read_file/1, fail/1]).
 
 environment(Name) ->
     try
@@ -12,6 +12,15 @@ environment(Name) ->
                 end
         end
     catch _:_ -> {error, <<"invalid environment variable">>} end.
+
+optional(Name) ->
+    case os:getenv(binary_to_list(Name)) of
+        false -> {ok, none};
+        _ -> case environment(Name) of
+            {ok, Value} -> {ok, {some, Value}};
+            Error -> Error
+        end
+    end.
 
 read_file(Path) ->
     case file:open(Path, [read, binary, raw]) of

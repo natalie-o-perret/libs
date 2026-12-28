@@ -1,8 +1,40 @@
 # gleam_irc
 
 IRC codecs, client transport, a concurrent authenticated loopback daemon and a
-single-session relay for Gleam's Erlang target. Version 0.1.0. This is a partial
-port of the MIT-licensed Go IRC module, not full upstream parity.
+single-network bouncer for Gleam's Erlang target. Version 0.1.0.
+
+## Run all three locally
+
+In each terminal, start in `gleam-protocols/irc`. These examples use two
+different throwaway secrets for a private loopback demo.
+
+1. Start the server.
+
+   ```sh
+   printf '%s\n' 'name = "irc.local"' 'port = 6667' 'password_env = "SERVER_PASS"' > demo-irc.toml
+   SERVER_PASS=demo-server IRC_CONFIG=demo-irc.toml gleam run -m gleam_irc/ircd
+   ```
+
+2. Start the bouncer and leave it running.
+
+   ```sh
+   IRC_LISTEN_PORT=16667 IRC_PASSWORD=demo-local \
+     IRC_UPSTREAM_HOST=127.0.0.1 IRC_UPSTREAM_PORT=6667 IRC_UPSTREAM_TLS=false \
+     IRC_UPSTREAM_NICK=alice IRC_UPSTREAM_PASSWORD=demo-server \
+     gleam run -m gleam_irc/ircb
+   ```
+
+3. Attach with the interactive client.
+
+   ```sh
+   IRC_HOST=127.0.0.1 IRC_PORT=16667 IRC_TLS=false IRC_NICK=alice \
+     IRC_PASSWORD=demo-local gleam run -m gleam_irc/ircx
+   ```
+
+Type `JOIN #chat`, then `DETACH`. In another terminal, connect directly to
+port 6667 using `IRC_NICK=bob` and `IRC_PASSWORD=demo-server`. Type `JOIN #chat`
+and `PRIVMSG #chat :hello Alice`. Repeat step 3 to see the missed message.
+Use Ctrl+C to stop the server and bouncer when finished.
 
 ## Run the daemon
 
@@ -84,35 +116,38 @@ is bounded to 4608 bytes, then checked against the IRC codec's 510-byte message,
 budget, reserving room for server-owned tags. Writes time out after 100 ms. Outgoing
 trailing text is shortened if its source prefix would exceed IRC line limits.
 
-## Client and relay CLIs
+## Client and bouncer
 
-The raw-line client reads IRC commands from stdin, displays sanitised server
-lines and answers PING. TLS verification is on by default:
+`ircx` reads raw IRC commands, sanitises display lines, answers PING and sends
+a keepalive every minute. TLS verification is on by default. Use
+`IRC_TLS=false` only with a trusted plaintext destination. The client supports
+`IRC_PASSWORD` for PASS and does not automatically negotiate SASL.
 
-```sh
-IRC_HOST=127.0.0.1 IRC_PORT=6667 IRC_NICK=alice IRC_TLS=false \
-  gleam run -m gleam_irc/ircx
-```
+`ircb` connects immediately as `IRC_UPSTREAM_NICK` (default `bouncer`).
+It uses verified TLS unless the host is exactly `127.0.0.1` and
+`IRC_UPSTREAM_TLS=false`. The upstream PASS comes only from the optional
+`IRC_UPSTREAM_PASSWORD`. The required `IRC_PASSWORD` authenticates each local
+session. The listener binds 127.0.0.1 only. Use `IRC_LISTEN_PORT=0` for an
+ephemeral port. Do not expose this plaintext listener on a public interface.
 
-Set `IRC_PASSWORD` for PASS authentication. Use `IRC_TLS=false` only for an
-explicitly trusted plaintext destination. This client does not negotiate SASL.
-
-The single-session relay authenticates its local client with `IRC_PASSWORD`
-before opening a verified TLS upstream connection:
-
-```sh
-IRC_LISTEN_PORT=16667 IRC_UPSTREAM_HOST=irc.example.net IRC_UPSTREAM_PORT=6697 \
-  gleam run -m gleam_irc/ircb
-```
-
-It binds loopback, accepts one active local session at a time and relays in both
-directions until either side closes. Local PASS is never forwarded. CAP reports
-an empty supported set. Source prefixes and tags are stripped from downstream
-commands. PING is answered independently on both connections. Each side is
-limited to 40 lines per 2 seconds and a 120-second idle timeout. Upstream
-PASS/SASL, reconnect, attach/detach, persistent history and multi-network
-sessions are not implemented. This is an authenticated relay, not an always-on
-bouncer. The CLI uses environment configuration, not the daemon's TOML schema.
+- One terminal can attach at a time with PASS, NICK and USER. The bouncer
+  reports its actual upstream nickname in 001. CAP reports no capabilities.
+  Local prefixes and tags are stripped. PING is answered separately on each link.
+- DETACH, QUIT and socket loss leave the upstream session running. The last
+  `IRC_HISTORY_LIMIT` missed PRIVMSG and NOTICE lines (default 100, range
+  0 to 1000) are buffered in memory, including direct messages. Set 0 to
+  disable this. On attach, the bouncer restores JOINs, replays oldest first
+  and clears the buffer after successful writes. Restarting loses all state.
+- An upstream disconnect ends the local connection. The bouncer retries
+  automatically with backoff from 1 to 30 seconds. After registration, it
+  tries to rejoin up to 100 remembered channels at one per second. It never
+  stores channel keys. Rejoin keyed or invite-only channels manually.
+- Local registration allows 16 commands in 30 seconds, with a five-second
+  read timeout. Attached terminals can send 40 lines per two seconds and
+  time out after 120 seconds without a command. Upstream keepalives run
+  every 45 seconds. Registration has a 30-second deadline.
+- The embedding APIs `bouncer.serve` and `bouncer.connect_and_serve` retain
+  their original single-session relay behaviour.
 
 ## Embedding
 
@@ -145,7 +180,7 @@ callers own their sockets and must close them.
 | Client SASL | PLAIN, EXTERNAL and SCRAM-SHA-256/SHA-512 payload state machines, 400-character chunks and server-signature checks. PLAIN requires an explicit TLS assertion. SCRAM permits 4096..1000000 iterations. Caller drives negotiation and base64 challenge decoding. No SASLprep |
 | Server | Commands above. No user modes, wildcard WHO/WHOIS, WHOX, configured MOTD/admin content, full ISUPPORT catalogue, SETNAME, extended-monitor, other IRCv3 capabilities, labelled responses, history TARGETS, private-message history or server federation. WHOWAS retains 100 nick/user/realname records. Historical AROUND excludes the reference message. Operator privileges do not bypass channel privileges |
 | Credentials/config | Salted PBKDF2 rather than Go's bcrypt. Secrets come from environment variables, credentials are not serialisable. No upstream config compatibility, reload, TLS listener or per-client host addresses |
-| Bouncer | Continuous authenticated single-session relay and existing one-event relay APIs. No persistent upstream session or SQLite store |
+| Bouncer | Always-on upstream, authenticated reattachment, bounded in-memory replay and reconnect. No on-disk history, multi-network support or automatic SASL |
 | DCC | Integer IPv4 SEND offers, RESUME/ACCEPT text and bounded raw transfers with resume and verified acknowledgements. Passive tokens parse, but no reverse negotiation. No automatic dial, dotted addresses, unknown-size/filesystem integration, progress actors or transfer manager. At most 16 MiB per transfer, 16 KiB blocks and 5-second I/O deadlines. Fractional-byte transfers and socket writes are rejected |
 | XDCC | Iroffer-style notices including fractional K/M/G sizes, and SEND request text. No serving bot, slot manager, pack CRUD or DCC orchestration |
 
@@ -172,7 +207,7 @@ Gleam wrapper nor its Erlang child survives cleanup.
 Tests cover real concurrent loopback registration, PASS and SASL failures,
 channel permissions, keyed/invite-only joins, private messages, nick/QUIT
 fanout, input/rate rejection, history batches, continuous relay authentication
-and prefix/tag stripping, real daemon/client CLIs, mode state, capability
+and prefix/tag stripping, real server, bouncer and client CLIs, detached replay, upstream reconnect and rejoin, mode state, capability
 isolation, operator/MONITOR state, history references and fractional-byte DCC
 rejection. Existing tests cover IRC codecs, SASL verifier rejection and resumed
 multi-block DCC. Successful SCRAM server verification, real TLS handshakes,
