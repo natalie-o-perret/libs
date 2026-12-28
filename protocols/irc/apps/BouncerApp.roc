@@ -6,6 +6,7 @@ import irc.Irc
 import BouncerPeer
 import BouncerLink
 import Net
+import BouncerStore
 import Settings
 
 BouncerApp :: [].{
@@ -15,16 +16,17 @@ BouncerApp :: [].{
 			return Err(InvalidPort)
 		}
 		credential = Settings.upstream_password!(password)?
-		config = { port: upstream_port, credential }
-		link = BouncerLink.connect!(config, nick)?
+		store = BouncerStore.open!(nick, upstream_port)?
+		config = { port: upstream_port, credential, store }
+		link = BouncerLink.start!(config, nick)?
 		listener = Tcp.listen!("127.0.0.1", listen_port, Duration.seconds(2))?
 		_ = Stdout.line!("LISTEN ${listener.local_port!()?.to_str()}")?
 		loop!(listener, config, link, password)
 	}
 }
 
-step! : BouncerPeer.State, Tcp.Connection, Str => Try(BouncerPeer.State, _)
-step! = |state, upstream, password| {
+step! : BouncerPeer.State, Tcp.Connection, Str, BouncerStore.Store => Try(BouncerPeer.State, _)
+step! = |state, upstream, password, store| {
 	updated = match Net.read!(upstream)? {
 		Ended => {
 			return Err(UpstreamEnded)
@@ -32,6 +34,9 @@ step! = |state, upstream, password| {
 		Idle => state
 		Line(line) => {
 			out = Irc.Bouncer.upstream(state.core, line)?
+			if out.state.upstream.phase == Ready {
+				_ = BouncerStore.update!(store, state.core, out.state)?
+			}
 			next = BouncerPeer.deliver!(state, upstream, out)?
 			if out.state.upstream.phase == Closed {
 				return Err(UpstreamClosed)
@@ -47,7 +52,7 @@ loop! = |listener, config, link, password| {
 	var $state = { core: link.core, peer: Detached }
 	var $socket = link.socket
 	while True {
-		match step!($state, $socket, password) {
+		match step!($state, $socket, password, config.store) {
 			Ok(next) => {
 				$state = next
 			}

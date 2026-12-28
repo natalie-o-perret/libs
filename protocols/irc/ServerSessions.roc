@@ -26,7 +26,7 @@ ServerSessions :: [].{
 }
 
 pair = {
-	room: { members: Dict.from_list([(0, { nick: "alice", joined: True }), (1, { nick: "bob", joined: True })]) },
+	room: { topics: Dict.empty(), members: Dict.from_list([(0, { nick: "alice", channels: ["#roc"] }), (1, { nick: "bob", channels: ["#roc"] })]) },
 	accounts: Dict.from_list([("a", 0), ("b", 1)]),
 	connections: Dict.from_list([(10, 0), (20, 1)]),
 	history: Dict.empty(),
@@ -55,10 +55,13 @@ expect ServerSessions.logout(pair, 10).map_ok(|out| (out.state.accounts.contains
 expect ServerSessions.logout(pair, 99) == Err(NoConnection)
 expect ServerSessions.detach({ ..pair, accounts: Dict.empty() }, 10).map_ok(|out| out.state.room.members.contains(0)) == Ok(False)
 expect ServerSessions.attach({ ..ServerSessions.empty, next_id: U64.highest }, 1, Transient, "alice") == Err(SessionLimit)
-expect ServerSessions.receive(offline, 20, "NICK robert").map_ok(|out| out.state.room.members.get(1)) == Ok(Ok({ nick: "robert", joined: True }))
+expect ServerSessions.receive(offline, 20, "NICK robert").map_ok(|out| out.state.room.members.get(1)) == Ok(Ok({ nick: "robert", channels: ["#roc"] }))
 expect ServerSessions.receive(offline, 20, "PRIVMSG #other hello").map_ok(|out| out.state.history) == Ok(Dict.empty())
 expect ServerSessions.attach({ ..offline, history: Dict.from_list([(0, [chat])]) }, 10, Account("new"), "charlie").map_ok(|out| out.replay) == Ok([])
 expect ServerSessions.logout({ ..pair, history: Dict.from_list([(0, [chat]), (1, [chat])]) }, 10).map_ok(|out| out.state.history) == Ok(Dict.from_list([(1, [chat])]))
 expect ServerSessions.receive({ ..offline, history: Dict.from_list([(0, List.repeat(chat, 99).prepend(":bob!roc@localhost PRIVMSG #roc evicted"))]) }, 20, "PRIVMSG #roc hello").map_ok(|out| out.state.history.get(0)) == Ok(Ok(List.repeat(chat, 100)))
 
 expect ServerSessions.receive(offline, 20, "PRIVMSG Alice :direct message").map_ok(|out| (out.deliveries, out.state.history)) == Ok(([], Dict.from_list([(0, [":bob!roc@localhost PRIVMSG alice :direct message"])])))
+
+expect ServerSessions.receive(pair, 10, "JOIN #other").map_ok(|out| out.state.room.members.get(0)) == Ok(Ok({ nick: "alice", channels: ["#roc", "#other"] }))
+expect ServerSessions.receive(pair, 10, "JOIN #other").map_ok(|out| ServerSessions.attach({ ..out.state, connections: offline.connections }, 30, Account("a"), "requested").map_ok(|resumed| resumed.replay.contains(":alice!roc@localhost JOIN #other"))) == Ok(Ok(True))

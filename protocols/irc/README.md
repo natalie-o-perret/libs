@@ -1,6 +1,8 @@
 # irc
 
-IRC library and local client, server and bouncer for Roc 0.1.0.
+IRC library, client, server and bouncer for Roc 0.1.0.
+See [TLS for remote connections](#tls-for-remote-connections) and
+[Persistent bouncer history](#persistent-bouncer-history) for deployment options.
 See [Run the three apps](#run-the-three-apps) for an interactive chat and replay example.
 
 ## Irc
@@ -100,7 +102,8 @@ The upstream nickname is authoritative. QUIT detaches the client without
 quitting upstream. Incoming PRIVMSG/NOTICE history has one global message-count
 bound, including private messages. Zero disables history. Reattachment replays
 recent messages, so messages already seen can repeat. Outgoing messages are only
-recorded if the upstream echoes them. There is no durable storage or delivery cursor.
+recorded if the upstream echoes them. The standalone app can persist this
+history. The pure state machine has no file I/O or delivery cursor.
 
 Confirmed self JOIN/PART/KICK events track joined channels using RFC 1459 case
 mapping. Reattachment restores self JOINs and requests fresh NAMES and TOPIC
@@ -113,24 +116,31 @@ upstream keepalive and rejected credentials. CI runs it without external peers.
 
 The embedding application still owns TCP/TLS, credential verification, connection
 deadlines, rate limits and reconnect policy. The pinned basic-cli platform has
-TCP connect/listen but no raw TLS transport. This is not yet a production bouncer,
-full ircd, multi-user/multi-network service or IRCv3 CAP/SASL implementation.
+TCP connect/listen but no raw TLS transport. The optional TLS bridge handles
+remote transport. Each standalone bouncer still serves one upstream identity
+and one downstream connection at a time. CAP and SASL negotiation remain
+outside the session helpers.
 
-### Local room
+### Channel routing
 
-`Irc.Room` supplies the pure routing used by the local server application.
-It has one public channel, `#roc`, at most 12 registered users, and RFC 1459
-nicknames capped at 24 bytes. Authenticate with `Irc.Server` before calling
+`Irc.Room` routes up to 64 registered users across multiple public channels.
+Authenticate with `Irc.Server` before calling
 `Room.add(state, connection_id, nick)`, then feed its `forward` lines to
 `Room.receive`. Results contain the next state and `{ id, line }` deliveries.
-Call `Room.remove` on disconnect to notify the other members.
+Call `Room.remove` on disconnect to notify peers sharing any channel.
 
-JOIN/PART, channel and direct PRIVMSG/NOTICE, NAMES, a fixed TOPIC and unique
-NICK changes are supported. Direct messages go only to the named member,
-using RFC 1459 case matching, even outside the channel. The server replies
-with 401 for a missing PRIVMSG recipient and ignores undeliverable NOTICE.
-Channel modes, operators and server links are outside this room's scope.
-The bounds keep a whole NAMES reply within one IRC line.
+Each member may join 32 channels. Send one JOIN or PART per channel.
+Channel names start with `#`, `&`, `+` or `!` and have a 50-byte limit.
+Nicknames have a 24-byte limit. Both use RFC 1459 case mapping.
+Member records now hold a `channels` list of canonical names in place of
+the former `joined` flag. Initialise room state with `Room.empty`.
+
+Members can change the channel TOPIC (up to 300 bytes). The server discards
+a topic when the last member leaves. NAMES splits large replies into several
+353 lines. NICK and QUIT reach each shared peer once, even across multiple
+channels. PRIVMSG and NOTICE support channels and direct recipients.
+A missing PRIVMSG recipient gets a 401 reply. Undeliverable NOTICE is silent.
+Channel modes, operators and server links remain outside this server's scope.
 
 ### Server-owned sessions
 
@@ -149,12 +159,13 @@ Recent incoming PRIVMSG/NOTICE history is bounded to 100 messages per account.
 Replay restores JOIN/NAMES/TOPIC from the authoritative room state, followed by
 recent messages. Already seen messages can repeat, and older messages are evicted.
 No credentials, sockets, clock, durable storage or upstream connection live in
-this pure core. Dormant sessions still count towards the room's 12-member bound.
+this pure core. Dormant sessions still count towards the room's 64-member bound.
 
 ## Run the three apps
 
-These native executables use the pinned basic-cli platform. All connections
-use plaintext on `127.0.0.1` only. Keep them on a trusted local machine.
+The native executables use the pinned basic-cli platform and bind to
+`127.0.0.1` only. These local sockets carry plaintext. Use a trusted host
+and the [TLS bridge](#tls-for-remote-connections) for remote connections.
 Build from the repository root with Roc 0.1.0.
 
 ```sh
@@ -187,10 +198,13 @@ Alice keeps her nickname and receives Bob's message.
 
 ### Interactive client
 
-Plain text goes to `#roc`. Use `/msg nick text` for direct messages, `/names`
-for members, `/nick name` to change nickname, `/topic`, `/part` and `/join`
-for the room, or `/help` for a reminder. Start with `//` to send a literal
-slash. Use `/quit` or EOF to detach. A final unterminated line is sent on EOF.
+Start with `--interactive '#chat'` to select a channel. The default is `#roc`.
+Use `/join #other` to join and select another channel for plain text.
+`/part` leaves the selected channel and `/join` rejoins it. `/part #other`
+targets a specific channel. Try `/msg nick text` or `/msg #other text`,
+`/names`, `/topic`, `/topic new topic`, `/nick name` and `/help`.
+Start with `//` to send a literal slash. Use `/quit` or EOF to detach.
+A final unterminated line is sent on EOF.
 
 Interactive mode polls the socket while a helper copy of the client reads
 stdin. Input can arrive in fragments, including split UTF-8. The client
@@ -205,7 +219,7 @@ IRC_PASSWORD=local-test-token ./irc-client 6667 carol 'JOIN #roc' 'PRIVMSG #roc 
 ```
 
 The server prints `LISTEN <port>`. Port zero selects a free loopback port.
-It caps all accepted connections at 12, registration at 10 seconds, and idle
+It caps all accepted connections at 64, registration at 10 seconds, and idle
 sessions at 60 seconds with a PING after 30 seconds. Failed peers are removed
 without terminating the other sessions. Transport writes have a 2-second bound.
 
@@ -219,11 +233,11 @@ For separate accounts, set `IRC_ACCOUNTS` on the server to newline-separated
 `name=token` entries, and set `IRC_PASSWORD=name:token` on each client.
 Names use lowercase ASCII letters, digits, `_` and `-`, at most 32 bytes.
 Tokens must be distinct, 16-128 bytes, with `name:token` fitting 128 bytes.
-At most 12 accounts and one connection per account are allowed.
+At most 64 accounts and one connection per account are allowed.
 Unknown accounts, wrong tokens and duplicate account logins get the same refusal.
 An invalid `IRC_ACCOUNTS` fails startup, it never falls back to the shared token.
 Without that variable the original shared `IRC_PASSWORD` mode is unchanged.
-These are still plaintext local development credentials, not password hashes.
+The server accepts random tokens directly. Keep the environment private.
 
 Account mode includes the bouncer behaviour inside the server, without a proxy
 connection. QUIT, EOF, timeouts and write failures detach the socket but keep the
@@ -254,8 +268,8 @@ uses `name:token` upstream. Omitting `IRC_UPSTREAM_PASSWORD` reuses
 `IRC_PASSWORD` for compatibility. An empty or invalid value fails startup.
 
 QUIT closes only the downstream connection. Reattachment authenticates again,
-restores joined channels and replays recent incoming messages. Stopping
-the bouncer loses its in-memory state.
+restores joined channels and replays recent incoming messages. Without
+`IRC_HISTORY_FILE`, stopping the bouncer loses this in-memory state.
 
 After a registered upstream connection ends unexpectedly, the bouncer
 keeps its listener, frontend and recent history. It reconnects at most six
@@ -270,6 +284,73 @@ outage can be lost. Explicit IRC ERROR, registration refusal, a changed
 welcome nickname on reconnect or exhausted retries stop the bouncer.
 The first connection at startup must succeed.
 
+### Persistent bouncer history
+
+Set `IRC_HISTORY_FILE` for the standalone bouncer to keep the last accepted
+nickname, confirmed channels and up to 100 incoming PRIVMSG/NOTICE lines.
+Use a private directory and a separate file for each account and network.
+Supply both passwords through your environment. For example, with the
+server listening on local port 6667, start the bouncer like this.
+
+```sh
+mkdir -m 700 irc-state
+IRC_HISTORY_FILE=irc-state/alice ./irc-bouncer 6668 6667 alice
+```
+
+Restart with the same file, upstream port and original nickname. The bouncer
+authenticates upstream, requests its saved nickname, rejoins the channels
+and replays history after downstream authentication. Changing credentials
+does not clear the file. Keep a stable local port for each TLS upstream.
+
+The snapshot is plaintext and contains no login credentials. Treat chat as
+sensitive. Only one process should own a file. Changes go to a new owner-only
+file in the same directory, then replace the old snapshot by rename.
+The bouncer rejects symlinks, non-regular files, snapshots over 64 KiB,
+invalid UTF-8, mismatched identities or counts and non-chat replay records.
+It stops on read or write failure. Preserve a damaged file for inspection
+and choose a new path to start fresh. This feature covers process restarts.
+Power-loss durability and exactly-once delivery are outside its scope.
+Server-owned accounts still reside in memory.
+
+### TLS for remote connections
+
+The pinned Roc platform has no raw TLS sockets. The optional
+[`apps/tls.py`](apps/tls.py) bridge uses Python 3.11+ and its system TLS
+implementation. It supports TLS 1.2 or newer. The Roc executables still
+handle IRC authentication, routing, replay and reconnect. Keep local
+plaintext ports and the bridge on a trusted machine. Never expose those
+ports with a plaintext forward. Replace all fixture passwords before use.
+
+On the server host, start the Roc server on 6667. Run the bridge with a
+certificate for the server DNS name, its private key and the CA authorised
+to issue client certificates. The explicit bind below exposes the TLS
+listener on all IPv4 interfaces. The default bind is loopback.
+
+```sh
+python3 protocols/irc/apps/tls.py listen 6697 6667 --bind 0.0.0.0 \
+  --cert server-chain.pem --key server.key --client-ca clients-ca.pem
+```
+
+On the client host, run the outbound bridge in its own terminal. It verifies
+the server hostname and certificate chain using the given CA, or the system
+trust store when `--ca` is absent. It accepts local traffic on loopback only.
+
+```sh
+python3 protocols/irc/apps/tls.py connect 7667 irc.example.org 6697 \
+  --ca servers-ca.pem --cert client-chain.pem --key client.key
+```
+
+Set `IRC_PASSWORD` in another terminal. Use `./irc-client 7667 bob --interactive '#chat'`
+to connect directly. For a bouncer, use `./irc-bouncer 6668 7667 alice` with
+both passwords set. Keep the outbound bridge running during upstream outages.
+To expose the bouncer itself over TLS, run another `listen` bridge with
+`6698 6668` and a certificate for its host. Point the remote client's
+`connect` bridge at that host and port 6698.
+
+Omit `--client-ca` on the listener and `--cert` and `--key` on the connector
+for server-authenticated TLS with IRC password authentication only.
+A TLS failure closes the connection. There is no plaintext fallback.
+
 ### Integration tests
 
 After building the programs above, run the executable test. It checks all
@@ -280,7 +361,13 @@ nickname retention, channel rejoin and history across the gap.
 
 ```sh
 roc protocols/irc/tests/apps.roc -- ./irc-server ./irc-client ./irc-bouncer
+python3 protocols/irc/tests/parity.py ./irc-server ./irc-client ./irc-bouncer
 ```
+
+The second test needs Python 3.11+ and the OpenSSL CLI. It creates temporary
+certificates and checks mutual TLS on both hops, rejection of untrusted peers,
+multi-channel chat, offline replay across a process restart, invalid snapshots
+and rejoin after an encrypted connection drops.
 
 The recovery and server-owned persistence checks also run separately.
 
