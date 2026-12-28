@@ -183,9 +183,30 @@ Set `password` under `[[bouncer.network]]` for a protected upstream.
   The bouncer saves confirmed nickname changes and memberships, removes
   parted or kicked channels and waits for a new JOIN before channel replay.
   Configured auto-joins still apply on every connection. Channel keys are
-  never saved. A reattached client without
+  never saved. A reattached client without a device ID or
   CHATHISTORY receives up to 50 recent messages per active target, including
-  previously seen messages. CHATHISTORY clients request the windows they need.
+  previously seen messages. Unmarked CHATHISTORY clients request the windows they need.
+
+### Multiple networks and devices
+
+Add a `[[bouncer.network]]` block for each upstream identity in the same process.
+Give each a unique, stable name. History is keyed by name, so avoid reusing one
+for an unrelated endpoint. Select a network with `PASS user/network:password`.
+
+```sh
+IRC_DEVICE_ID=phone IRC_PASSWORD='guest/local:demo-pass' bin/irc -server 127.0.0.1:6668 -nick alice
+```
+
+Set a different ID on each device. Other clients can send `USER device-phone 0 * :Alice`.
+IDs use 1 to 32 ASCII letters, digits, underscores or hyphens and are case-sensitive.
+Each account can register up to 64 IDs per network. A second live connection
+using the same ID is refused. An ID is a label, not a credential.
+
+New IDs receive up to 50 retained messages per active target. Returning IDs
+receive up to 50 missed messages per target, even with CHATHISTORY enabled.
+Explicit history requests remain available. A successful socket write advances
+that device's position, which does not guarantee display. SQLite preserves
+positions across restarts. Memory storage resets them on exit.
 
 ### TLS on both connections
 

@@ -45,6 +45,8 @@ type MemoryStore struct {
 	mu      sync.Mutex
 	buffers map[string]*ringbuf.RingBuf[*Entry]
 	limit   int
+	latest  map[string]int64
+	devices map[Device]map[string]int64
 }
 
 // NewMemoryStore creates an in-memory history store.
@@ -55,6 +57,7 @@ func NewMemoryStore(limit int) *MemoryStore {
 	return &MemoryStore{
 		buffers: make(map[string]*ringbuf.RingBuf[*Entry]),
 		limit:   limit,
+		devices: make(map[Device]map[string]int64), latest: make(map[string]int64),
 	}
 }
 
@@ -73,11 +76,17 @@ func (m *MemoryStore) buf(k string) *ringbuf.RingBuf[*Entry] {
 
 // Append stores a message.
 func (m *MemoryStore) Append(network, target string, t time.Time, msg *irc.Message) error {
+	_, err := m.AppendIndexed(network, target, t, msg)
+	return err
+}
+
+func (m *MemoryStore) AppendIndexed(network, target string, t time.Time, msg *irc.Message) (int64, error) {
 	k := m.key(network, target)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.buf(k).Push(&Entry{Time: t, Msg: msg.Clone()})
-	return nil
+	m.latest[k]++
+	return m.latest[k], nil
 }
 
 // Query retrieves messages for a target, filtered by time and limit.

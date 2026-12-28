@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/natalie-o-perret/go-libs/protocols/irc/client"
+	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/device"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/transport"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
 )
@@ -30,6 +31,16 @@ func main() {
 	flag.Parse()
 	cfg := client.Config{Addr: *addr, Nick: *nick, User: *nick, RealName: *nick, Password: os.Getenv("IRC_PASSWORD"),
 		DisableDefaultCaps: true, RequestedCaps: []string{irc.CapServerTime}}
+	if id, set := os.LookupEnv("IRC_DEVICE_ID"); set {
+		cfg.User = device.Prefix + id
+		if _, err := device.Parse(cfg.User); err != nil {
+			fmt.Fprintln(os.Stderr, "irc:", err)
+			os.Exit(1)
+		}
+	} else if strings.HasPrefix(cfg.User, device.Prefix) {
+		// A nickname alone must never opt in to a persistent device.
+		cfg.User = "irc"
+	}
 	tlsConfig, err := transport.ClientTLS(*secure, *ca)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "irc:", err)
