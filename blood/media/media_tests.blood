@@ -1,0 +1,37 @@
+namespace media
+
+test "skip cover art and select only the first playable stream of each type" {
+    let tracks: Vec<Stream> = [
+        Stream { index: 0, codec_type: "video", codec_name: "mjpeg", disposition: Disposition { attached_pic: 1 } },
+        Stream { index: 1, codec_type: "audio", codec_name: "flac", sample_rate: "48000", channels: 2, disposition: Disposition {} },
+        Stream { index: 2, codec_type: "audio", codec_name: "mp3", sample_rate: "44100", channels: 1, disposition: Disposition {} },
+        Stream { index: 3, codec_type: "video", codec_name: "ffv1", width: 20, height: 10, disposition: Disposition {} },
+    ]
+    let probe = Probe { streams: tracks, format: Format { format_name: "matroska,webm" } }
+    let chosen = select_streams(std.json.encode(probe))?
+    assert chosen.audio == 1 && chosen.video == 3
+    assert chosen.info == Info { kind: "video", video_codec: "ffv1", width: 20, height: 10,
+        audio_codec: "flac", sample_rate: 48000, channels: 2 }
+}
+
+test "still metadata defaults and missing streams" {
+    let picture = Stream { index: 0, codec_type: "video", codec_name: "png", width: 8, height: 4, disposition: Disposition {} }
+    let probe = Probe { streams: [picture], format: Format { format_name: "png_pipe" } }
+    assert select_streams(std.json.encode(probe))?.info == Info { kind: "image", video_codec: "png", width: 8, height: 4 }
+    probe.streams[0].disposition.attached_pic = 1
+    assert (try select_streams(std.json.encode(probe))).err() == .Some(Error.MissingStream)
+    probe.streams[0].disposition.attached_pic = 0
+    probe.streams[0].height = 0
+    assert (try select_streams(std.json.encode(probe))).err() == .Some(Error.InvalidData)
+    assert (try select_streams("{}")).is_err()
+}
+
+test "archive order includes empty members and duplicate paths" {
+    assert parse_listing("3\tphotos/a b\n0\tphotos/a b\n")? == [
+        Entry { size: 3, path: "photos/a b" }, Entry { size: 0, path: "photos/a b" },
+    ]
+    assert parse_listing("")?.is_empty()
+    for bad in ["missing separator", "bad\tname\n", "42\t\n", "42\ta\tb\n"] {
+        assert (try parse_listing(bad)).is_err()
+    }
+}

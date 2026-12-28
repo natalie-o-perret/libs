@@ -10,6 +10,7 @@ Each directory with a `main.roc` package header is its own Roc package.
 | --- | --- | --- |
 | [`api-docs`](api-docs) | `ApiDocs` | API documentation pages: Scalar and Swagger UI |
 | [`data`](data) | `Data`, `DataPath`, `DataQuery`, `Pretty`, `SchemaExample`, `JsonC`, `JsonCodec`, `TomlCodec`, `XmlCodec`, `YamlCodec`, `JsonHighlight`, `TomlHighlight`, `XmlHighlight`, `YamlHighlight`, `SyntaxHighlight`, `TerminalColor`, `JsonPrettifier`, `JsonValidator`, `Base64` | Traversal, RFC 6901 lookup/replacement, compiled selectors, tree/table/CSV/gron/record rendering, request examples, data codecs and syntax highlighting, colour policy, Base64 |
+| [`media`](media) | `Media`, `Archive` | Inspect local media, decode RGB and PCM previews, list and read archive members |
 | [`tui`](tui) | `Tui` | Pure keys/mouse input, line editing, styled screens, gradients and tables |
 | [`protocols/ftp`](protocols/ftp) | `Ftp` | FTP replies, commands and data connection addresses |
 | [`protocols/http`](protocols/http) | `Http` | Pure form encoding, Link fields and retry policy |
@@ -24,6 +25,9 @@ Clone this repository beside your application. Use the package's `main.roc`
 as a path dependency and keep the checkout together. IRC and mail import
 Base64 through `../../data/main.roc` in the checkout.
 
+The [media package](media) uses FFmpeg for images, audio and video, and
+the [libs-archive helper](../tools/archive) for compressed files.
+
 ```roc
 app [main!] {
 	pf: platform "...",
@@ -36,7 +40,7 @@ import data.JsonPrettifier
 ## Standalone library bundles
 
 Run `./scripts/bundle.sh` with Roc 0.1.0, a POSIX shell and zstd-capable tar.
-The script builds all nine packages in temporary directories, tests each
+The script builds all ten packages in temporary directories, tests each
 extracted archive and writes the verified files under `dist/<package>/`.
 Pass a different output directory as the first argument if needed.
 The HTTP archive tests use a single interpreter worker and lambda-set

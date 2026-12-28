@@ -15,6 +15,13 @@ directory.
 All five implementations include FTP, IRC, SFTP, BitTorrent and structured
 data libraries. The guides describe the features available in each language.
 
+## Images, audio, video and archives
+
+[Open a local file](docs/media.md) from any of the five languages. Read media
+metadata, decode the first frame or a one-second audio preview, or list and
+read compressed files in memory. The [shared tests](tools/check_media.py)
+check the decoded bytes and error cases against the same fixtures.
+
 ## Updating an existing checkout
 
 Clone the combined repository and enter the directory for your language.
