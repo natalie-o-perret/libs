@@ -38,6 +38,8 @@ pub fn main() -> Nil {
     })
     use size <- result.try(config.optional("IRC_HISTORY_LIMIT"))
     use limit <- result.try(bounded(option.unwrap(size, "100"), 0, 1000))
+    use clients <- result.try(config.optional("IRC_CLIENT_LIMIT"))
+    use client_limit <- result.try(bounded(option.unwrap(clients, "16"), 1, 64))
     use ca <- result.try(config.optional("IRC_UPSTREAM_CA_FILE"))
     use path <- result.try(config.optional("IRC_STATE_FILE"))
     use binding <- result.try(config.binding())
@@ -51,7 +53,8 @@ pub fn main() -> Nil {
       nick,
       limit,
     ))
-    let network = session.Network(host, port, tls, pass, limit, ca, saved.0)
+    let network =
+      session.Network(host, port, tls, pass, limit, ca, saved.0, client_limit)
     io.println(
       config.listener_name(binding, "bouncer") <> int.to_string(listener.1),
     )
@@ -74,7 +77,7 @@ fn number(name: String, low: Int, high: Int) -> Result(Int, String) {
 fn bounded(text: String, low: Int, high: Int) -> Result(Int, String) {
   case int.parse(text) {
     Ok(n) if n >= low && n <= high -> Ok(n)
-    _ -> Error("invalid IRC port or history limit")
+    _ -> Error("invalid IRC port, history limit or client limit")
   }
 }
 

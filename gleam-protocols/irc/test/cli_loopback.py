@@ -121,6 +121,7 @@ def check_bouncer(observer, upstream_port):
         IRC_UPSTREAM_NICK="persistent",
         IRC_UPSTREAM_PASSWORD="secret",
         IRC_HISTORY_LIMIT="2",
+        IRC_CLIENT_LIMIT="1",
     ) as bouncer:
         line = until(bouncer, "IRC loopback bouncer started on 127.0.0.1:")
         local = line.strip().rsplit(":", 1)[1]
@@ -140,7 +141,7 @@ def check_bouncer(observer, upstream_port):
             until(first, "PONG local-check")
             with socket.create_connection(("127.0.0.1", int(local)), timeout=5) as busy:
                 busy.sendall(b"PASS local-secret\r\nNICK busy\r\nUSER busy 0 * :busy\r\n")
-                assert busy.makefile("rb").readline(512) == b"ERROR :Already attached\r\n"
+                assert busy.makefile("rb").readline(512) == b"ERROR :Terminal limit reached\r\n"
             send(first, "DETACH")
             assert first.wait(timeout=5) == 0
 

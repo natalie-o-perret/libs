@@ -12,7 +12,7 @@ parts of `go-libs/functionalish`.
 
 | Directory | Package | Scope |
 | --- | --- | --- |
-| [`gleam-protocols/irc`](gleam-protocols/irc) | `gleam_irc` | [IRC server, persistent bouncer and interactive client](gleam-protocols/irc/README.md#run-all-three-locally) |
+| [`gleam-protocols/irc`](gleam-protocols/irc) | `gleam_irc` | [IRC server, persistent multi-client bouncer and interactive client](gleam-protocols/irc/README.md#run-all-three-locally) |
 | [`gleam-protocols/ftp`](gleam-protocols/ftp) | `gleam_ftp` | FTP and FTPS |
 | [`gleam-protocols/sftp`](gleam-protocols/sftp) | `gleam_sftp` | SFTP |
 | [`gleam-protocols/torrent`](gleam-protocols/torrent) | `gleam_torrent` | BitTorrent primitives |

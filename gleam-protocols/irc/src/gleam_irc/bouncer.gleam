@@ -1,8 +1,9 @@
-import gleam/option
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam_irc.{type Message}
 import gleam_irc/auth.{type Credential}
 import gleam_irc/client
+import gleam_irc/internal/cap
 import gleam_irc/transport.{type Socket}
 
 type Login {
@@ -12,6 +13,7 @@ type Login {
     user: String,
     realname: String,
     cap: Bool,
+    echo_enabled: Option(Bool),
   )
 }
 
@@ -71,7 +73,27 @@ pub fn authenticate(
   socket: Socket,
   password: Credential,
 ) -> Result(#(String, String, String), String) {
-  login(socket, password, Login(False, "", "", "", False), 0)
+  use state <- result.try(login(
+    socket,
+    password,
+    Login(False, "", "", "", False, None),
+    0,
+  ))
+  Ok(#(state.nick, state.user, state.realname))
+}
+
+/// Validate a shared-session terminal and return its own echo-message preference.
+pub fn authenticate_terminal(
+  socket: Socket,
+  password: Credential,
+) -> Result(Bool, String) {
+  use state <- result.try(login(
+    socket,
+    password,
+    Login(False, "", "", "", False, Some(False)),
+    0,
+  ))
+  Ok(option.unwrap(state.echo_enabled, False))
 }
 
 fn login(
@@ -79,9 +101,9 @@ fn login(
   password: Credential,
   state: Login,
   count: Int,
-) -> Result(#(String, String, String), String) {
+) -> Result(Login, String) {
   case state.authorised && state.nick != "" && state.user != "" && !state.cap {
-    True -> Ok(#(state.nick, state.user, state.realname))
+    True -> Ok(state)
     False ->
       case count >= 16 {
         True -> Error("registration limit exceeded")
@@ -108,6 +130,26 @@ fn login(
                 Login(..state, user: user, realname: realname),
                 count + 1,
               )
+            "CAP", ["END"] ->
+              login(socket, password, Login(..state, cap: False), count + 1)
+            "CAP", params if state.echo_enabled != None -> {
+              let #(enabled, response) =
+                cap.negotiate(
+                  "*",
+                  option.unwrap(state.echo_enabled, False),
+                  params,
+                )
+              use _ <- result.try(case response {
+                Some(reply) -> client.send(socket, reply)
+                None -> Ok(Nil)
+              })
+              login(
+                socket,
+                password,
+                Login(..state, cap: True, echo_enabled: Some(enabled)),
+                count + 1,
+              )
+            }
             "CAP", ["LS", ..] -> {
               use _ <- result.try(client.send(
                 socket,
@@ -122,8 +164,6 @@ fn login(
               ))
               login(socket, password, Login(..state, cap: True), count + 1)
             }
-            "CAP", ["END"] ->
-              login(socket, password, Login(..state, cap: False), count + 1)
             "PING", _ -> login(socket, password, state, count + 1)
             _, _ -> Error("register with PASS, NICK and USER")
           }

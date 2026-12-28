@@ -1767,7 +1767,8 @@ fn history_selector(text: String) -> Result(history.Selector, String) {
 }
 
 // Relayed source prefixes add bytes. Trim only trailing text, never protocol tokens.
-fn fit_output(message: Message) -> Message {
+/// Shorten the final parameter when adding a source prefix would exceed the wire limit.
+pub fn fit_output(message: Message) -> Message {
   case gleam_irc.format(message) {
     Ok(_) -> message
     Error(_) ->

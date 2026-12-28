@@ -71,6 +71,89 @@ def exercise(directory):
             assert observer.wait(timeout=8) == 0
 
 
+def shared_devices(first, proxy, local, observer, ca):
+    # Both interactive clients must see one confirmed upstream identity.
+    with run("ircx", **terminal(local, ca, "laptop", "terminal-secret")) as other:
+        greeting = until(other, "Replay complete")
+        assert "001 first" in greeting and "JOIN #room" in greeting, greeting
+        send(first, "CAP REQ :echo-message")
+        until(first, "CAP first ACK echo-message")
+        send(other, "CAP LIST", "PING laptop")
+        listed = until(other, "PONG laptop")
+        assert "CAP first LIST :" in listed and "echo-message" not in listed, listed
+
+        context = ssl.create_default_context(cafile=ca)
+        with socket.create_connection(("127.0.0.1", int(local)), timeout=5) as raw:
+            with context.wrap_socket(raw, server_hostname="127.0.0.1") as peer:
+                peer.sendall(b"CAP LS 302\r\nCAP REQ :echo-message\r\nPASS wrong\r\n")
+                with peer.makefile("rb") as reader:
+                    assert reader.readline() == b"CAP * LS echo-message\r\n"
+                    assert reader.readline() == b"CAP * ACK echo-message\r\n"
+                    assert reader.readline() == b"ERROR :Registration failed\r\n"
+
+        # CAP negotiation during registration is independent too. Closing this
+        # third device abruptly must not invalidate either existing session.
+        with socket.create_connection(("127.0.0.1", int(local)), timeout=5) as raw:
+            with context.wrap_socket(raw, server_hostname="127.0.0.1") as peer:
+                peer.sendall(b"CAP LS 302\r\nCAP REQ :echo-message\r\nPASS terminal-secret\r\n"
+                             b"NICK tablet\r\nUSER tablet 0 * :tablet\r\nCAP END\r\n")
+                with peer.makefile("rb") as reader:
+                    assert reader.readline() == b"CAP * LS echo-message\r\n"
+                    assert reader.readline() == b"CAP * ACK echo-message\r\n"
+                    assert b" 001 first " in reader.readline()
+                    assert b" JOIN #room" in reader.readline()
+                    assert b"Replay complete" in reader.readline()
+                    peer.sendall(b"PRIVMSG observer :third device\r\n")
+                    assert b"PRIVMSG observer :third device" in reader.readline()
+        for client in (first, other, observer):
+            until(client, "PRIVMSG observer :third device")
+
+        send(other, "NICK retained", "JOIN #left")
+        for client in (first, other):
+            output = until(client, "JOIN #left")
+            assert " NICK retained" in output, output
+        send(first, "PART #left", "PRIVMSG ReTaInEd :self message", "NOTICE retained :self notice")
+        for client in (first, other):
+            output = until(client, "self notice")
+            assert output.count("self message") == 1, output
+        send(first, "@spoof=yes :fake PRIVMSG #room :first chat")
+        for client in (first, other, observer):
+            output = until(client, "PRIVMSG #room :first chat")
+            assert ":retained!ircb@localhost PRIVMSG" in output, output
+            assert "fake" not in output and "spoof" not in output
+            assert "self notice" not in output and "self message" not in output, output
+
+        send(other, "NOTICE observer :second chat", "PING only-laptop")
+        until(observer, "NOTICE observer :second chat")
+        reply = until(other, "PONG only-laptop")
+        assert "second chat" not in reply, reply
+        send(first, "PING only-first")
+        reply = until(first, "PONG only-first")
+        assert "second chat" in reply and "only-laptop" not in reply, reply
+
+        send(observer, "PRIVMSG retained :direct fanout", "PRIVMSG #room :channel fanout")
+        for client in (first, other):
+            output = until(client, "channel fanout")
+            assert output.count("direct fanout") == output.count("channel fanout") == 1, output
+
+        # A forced transport failure must keep both TLS connections attached.
+        send(observer, "KILL retained :exercise reconnect")
+        until(proxy, "IRC upstream unavailable")
+        until(proxy, "IRC upstream registered")
+        until(observer, "retained!ircb@localhost JOIN #room")
+        for client in (first, other):
+            output = until(client, "JOIN #room")
+            assert "Upstream reconnected" in output and " 001 " not in output, output
+        send(other, "PRIVMSG #room :after reconnect")
+        until(first, "after reconnect")
+        until(observer, "after reconnect")
+        send(other, "QUIT")
+        assert other.wait(timeout=8) == 0
+    send(observer, "PRIVMSG retained :surviving terminal")
+    until(first, "surviving terminal")
+    print("Two authenticated TLS clients shared chat, JOIN, NICK, reconnect and isolated detach")
+
+
 def check_restart(directory, observer, upstream, ca, tls):
     state = directory / "session.db"
     bouncer = dict(IRC_LISTEN_PORT="0", IRC_PASSWORD="terminal-secret",
@@ -86,9 +169,10 @@ def check_restart(directory, observer, upstream, ca, tls):
         denied("ircb", **bouncer, **tls)  # A second writer must fail.
         with run("ircx", **terminal(local, ca, "a", "terminal-secret")) as first:
             until(first, "001 first")
-            send(first, "NICK retained", "JOIN #room", "JOIN #left", "PART #left")
-            until(first, "PART #left")
-            until(observer, "retained!ircb@localhost JOIN #room")
+            send(first, "JOIN #room")
+            until(first, "JOIN #room")
+            until(observer, "first!ircb@localhost JOIN #room")
+            shared_devices(first, proxy, local, observer, ca)
             send(first, "DETACH")
             assert first.wait(timeout=8) == 0
         # The KILL is an ordered barrier, so both messages have committed.
@@ -119,6 +203,11 @@ def check_restart(directory, observer, upstream, ca, tls):
             assert "001 retained" in output and "JOIN #room" in output, output
             assert "#left" not in output and "no longer wanted" not in output, output
             assert output.index("stored channel text") < output.index("stored private text")
+            with run("ircx", **terminal(local, ca, "sibling", "terminal-secret")) as sibling:
+                greeting = until(sibling, "Replay complete")
+                assert "stored " not in greeting and "JOIN #room" in greeting, greeting
+                send(sibling, "DETACH")
+                assert sibling.wait(timeout=8) == 0
             send(second, "PRIVMSG #room :chat resumed", "DETACH")
             until(observer, "chat resumed")
             assert second.wait(timeout=8) == 0
