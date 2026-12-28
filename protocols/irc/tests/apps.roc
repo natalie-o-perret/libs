@@ -10,11 +10,16 @@ import pf.Stdout
 import AppsPeer
 import BouncerApps
 import ChatApps
+import ReconnectApps
 import AccountsApps
 import PersistentApps
 
 main! = |args| match args {
 	[marker, .. as rest] if marker == OsStr.from_str("--") => main!(rest)
+	[mode, bouncer] if mode == OsStr.from_str("--reconnect") => {
+		_ = ReconnectApps.run!(bouncer)?
+		Stdout.line!("Bouncer upstream reconnect and rejoin passed.")
+	}
 	[server] => {
 		_ = PersistentApps.server!(server)?
 		Stdout.line!("Server-owned bouncer passed: retained identity, offline replay, EOF recovery, account isolation and LOGOUT.")
@@ -26,9 +31,10 @@ main! = |args| match args {
 		_ = result.map_err(|err| LegacyCheck(Str.inspect(err)))?
 		_ = closed?
 		_ = AccountsApps.run!(server, client).map_err(|err| AccountsCheck(Str.inspect(err)))?
-		Stdout.line!("IRC executables passed: interactive chat, direct messages, independent credentials, client/server/bouncer, account-owned server reattachment, offline replay, EOF recovery, isolation and LOGOUT.")
+		_ = ReconnectApps.run!(bouncer).map_err(|err| ReconnectCheck(Str.inspect(err)))?
+		Stdout.line!("IRC executables passed: upstream reconnect and rejoin, interactive chat, direct messages, independent credentials, client/server/bouncer, account-owned server reattachment, offline replay, EOF recovery, isolation and LOGOUT.")
 	}
-	_ => Err(Usage("apps <server-binary> [<client-binary> <bouncer-binary>]"))
+	_ => Err(Usage("apps <server-binary> [<client-binary> <bouncer-binary>] or apps --reconnect <bouncer-binary>"))
 }
 
 run! : Cmd.Child, OsStr, OsStr => Try({}, _)

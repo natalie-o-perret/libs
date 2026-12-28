@@ -254,23 +254,38 @@ uses `name:token` upstream. Omitting `IRC_UPSTREAM_PASSWORD` reuses
 `IRC_PASSWORD` for compatibility. An empty or invalid value fails startup.
 
 QUIT closes only the downstream connection. Reattachment authenticates again,
-restores joined channels and replays recent incoming messages. Killing the
-bouncer loses its in-memory state. Upstream failure exits the application,
-there is no automatic reconnect or durable storage.
+restores joined channels and replays recent incoming messages. Stopping
+the bouncer loses its in-memory state.
+
+After a registered upstream connection ends unexpectedly, the bouncer
+keeps its listener, frontend and recent history. It reconnects at most six
+times, waiting 100, 200, 400, 800, 1600 and 1600 ms before those attempts.
+Connection and registration timeouts are additional. While retrying, it
+pauses frontend I/O. It authenticates again with its last accepted nickname
+and rejoins previously confirmed channels. Each JOIN takes effect after
+the new upstream confirms it.
+
+The bouncer never retries an interrupted chat write. Messages during an
+outage can be lost. Explicit IRC ERROR, registration refusal, a changed
+welcome nickname on reconnect or exhausted retries stop the bouncer.
+The first connection at startup must succeed.
 
 ### Integration tests
 
 After building the programs above, run the executable test. It checks all
 three together, including separate credentials, input split mid-character,
 direct messages while the client is offline and successful reattachment.
+A local TCP peer drops two connections to check upstream recovery,
+nickname retention, channel rejoin and history across the gap.
 
 ```sh
 roc protocols/irc/tests/apps.roc -- ./irc-server ./irc-client ./irc-bouncer
 ```
 
-The focused server-owned persistence check needs only the server binary:
+The recovery and server-owned persistence checks also run separately.
 
 ```sh
+roc protocols/irc/tests/apps.roc -- --reconnect ./irc-bouncer
 roc protocols/irc/tests/apps.roc -- ./irc-server
 ```
 
@@ -320,7 +335,9 @@ match Irc.Sasl.read(buffer, param) {
 ```
 
 Payloads are split into 400-character chunks, with a final `+` when the last one is exactly 400.
-It uses `Base64` from the `data` package, so `irc` depends on `../../data`.
+In the checkout, SASL imports `data.Base64` via `../../data/main.roc`.
+The [bundle script](../../scripts/bundle.sh) includes the same module
+inside the standalone archive under `dist/protocols/irc/`.
 
 ### CTCP and DCC
 
