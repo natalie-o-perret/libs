@@ -92,7 +92,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/blood"
           tar -xzf "$file" -C "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
-      - name: Build Blood server and bouncer
+      - name: Build Blood server, bouncer and client
         working-directory: blood
         env:
           BLOOD_CC: clang
@@ -100,15 +100,16 @@ jobs:
           blood pkg fetch
           mkdir -p target/irc
           blood build irc.apps.ircd.main -o target/irc/ircd
+          blood build irc.apps.client.main -o target/irc/irc-client
           blood build irc.apps.bouncer.main -o target/irc/irc-bouncer
       - name: Build Gleam
         working-directory: gleam/gleam-protocols/irc
         run: gleam build
-      - name: Build Go server and bouncer
+      - name: Build Go server, bouncer and client
         working-directory: go/protocols/irc
         env:
           GOWORK: "off"
-        run: make ircd ircb
+        run: make ircd ircb irc
       - name: Build Roc with native TLS
         working-directory: roc
         env:
@@ -116,6 +117,6 @@ jobs:
         run: |
           rustup toolchain install 1.97.1 --profile minimal --target x86_64-unknown-linux-musl --component llvm-tools-preview
           bash protocols/irc/native/build.sh
-      - name: Run all 25 server and bouncer pairs
-        timeout-minutes: 14
-        run: /usr/bin/python3 conformance/irc/devices.py
+      - name: Test all 125 combinations of clients, bouncers and servers
+        timeout-minutes: 22
+        run: /usr/bin/python3 conformance/irc/devices.py --clients

@@ -10,7 +10,7 @@ Run these commands from the repository root.
     (cd gleam/gleam-protocols/irc && gleam build)
     (cd roc && bash protocols/irc/native/build.sh)
 
-    python3 conformance/irc/devices.py .
+    python3 conformance/irc/devices.py . --clients
     python3 conformance/irc/devices.py . --server gleam --bouncer roc
 
 BLOOD_BIN, GO_BIN and ROC_BIN override binary directories. Use Blood's ircd
@@ -25,6 +25,8 @@ It uses fresh credentials, a private test CA and a temporary history store.
 Two device labels are reused on both networks under the same upstream nick.
 The test checks duplicate refusal, concurrent traffic, selective replay,
 channel rejoin and a restart with different outstanding messages per device.
+Add --clients to test each interactive client with each server and bouncer
+in 125 combinations. Use --client LANGUAGE to test a particular client.
 """
 import argparse
 import ctypes
@@ -55,7 +57,7 @@ def path(variable, default):
     return Path(os.environ.get(variable, default)).expanduser().resolve()
 
 
-def commands(root, servers, bouncers):
+def commands(root, servers, bouncers, clients=()):
     defaults = {
         "blood": "blood/target/irc",
         "go": "go/protocols/irc/bin",
@@ -64,10 +66,10 @@ def commands(root, servers, bouncers):
     gleam = path("GLEAM_IRC", root / "gleam/gleam-protocols/irc")
     clojure = path("CLOJURE_IRC", root / "clojure/protocols/irc")
     programs = {}
-    for role, languages in (("server", servers), ("bouncer", bouncers)):
+    for role, languages in (("server", servers), ("bouncer", bouncers), ("client", clients)):
         for lang in languages:
             variable = f"{lang}_{role}".upper()
-            name = "ircd" if role == "server" else "ircb"
+            name = {"server": "ircd", "bouncer": "ircb", "client": "irc"}[role]
             if lang == "clojure" and variable not in os.environ:
                 if not (clojure / "deps.edn").is_file() or not shutil.which("clojure"):
                     raise SystemExit(f"Need clojure on PATH and a project at {clojure}")
@@ -76,9 +78,11 @@ def commands(root, servers, bouncers):
             if lang == "gleam" and variable not in os.environ:
                 if not (gleam / "gleam.toml").is_file() or not shutil.which("gleam"):
                     raise SystemExit(f"Need gleam on PATH and a project at {gleam}")
+                if role == "client":
+                    name = "ircx"
                 programs[lang, role] = (["gleam", "run", "-m", "gleam_irc/" + name], gleam)
                 continue
-            if lang == "roc" or (lang == "blood" and role == "bouncer"):
+            if lang == "roc" or (lang == "blood" and role != "server"):
                 name = "irc-" + role
             directory = path(lang.upper() + "_BIN", root / defaults.get(lang, ""))
             exe = path(variable, directory / name)
@@ -152,12 +156,13 @@ def stop(proc):
     raise RuntimeError(f"Process group {proc.pid} survived cleanup")
 
 
-def start(stack, program, *args, **settings):
+def spawn(stack, program, *args, interactive=False, **settings):
     command, cwd = program
     env = {k: v for k, v in os.environ.items() if not k.startswith("IRC_")}
     proc = stack.enter_context(subprocess.Popen(
         [*command, *args], env=dict(env, **settings), cwd=cwd, start_new_session=True,
-        text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT))
+        text=True, stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT))
     stack.callback(stop, proc)
     output = queue.Queue()
 
@@ -168,7 +173,7 @@ def start(stack, program, *args, **settings):
 
     threading.Thread(target=read, daemon=True).start()
 
-    def listen(marker):
+    def until(marker):
         deadline = time.monotonic() + 45
         recent = []
         while time.monotonic() < deadline:
@@ -180,11 +185,21 @@ def start(stack, program, *args, **settings):
                 break
             recent.append(line)
             if marker in line:
-                port, *labels = line.rsplit(marker, 1)[1].split()
-                if not 0 < int(port) < 65536:
-                    raise ValueError(f"Invalid port {port}")
-                return port, labels
-        raise AssertionError(f"Missing listener {marker!r} from {command}: {recent[-10:]}")
+                return line
+        raise AssertionError(f"Missing {marker!r} from {command}: {recent[-10:]}")
+
+    return proc, until
+
+
+def start(stack, program, *args, **settings):
+    _, until = spawn(stack, program, *args, **settings)
+
+    def listen(marker):
+        line = until(marker)
+        port, *labels = line.rsplit(marker, 1)[1].split()
+        if not 0 < int(port) < 65536:
+            raise ValueError(f"Invalid port {port}")
+        return port, labels
 
     return listen
 
@@ -242,11 +257,12 @@ class Peer:
 
 
 class Scenario:
-    def __init__(self, folder, programs, server, bouncer):
+    def __init__(self, folder, programs, server, bouncer, clients=()):
         self.folder, self.programs = folder, programs
         self.server, self.bouncer = server, bouncer
         self.ca, self.cert, self.key = certificates(folder)
-        if "clojure" in (server, bouncer):
+        self.clients = clients
+        if "clojure" in (server, bouncer, *clients):
             self.storepass = jvm_stores(folder)
         self.tls = dict(IRC_TLS_CERT=str(self.cert), IRC_TLS_KEY=str(self.key))
         self.ctx = ssl.create_default_context(cafile=str(self.ca))
@@ -406,12 +422,70 @@ limit=50
     def connected(self):
         with ExitStack() as stack:
             ports, logins = self.proxy(stack)
+            self.console_login = ports["alpha"], logins["alpha"]
 
             def attach(name, device, reject=False, wrong=False):
                 password = logins[name] + ("wrong" if wrong else "")
                 return Peer(stack, self.ctx, ports[name], password, device, reject=reject)
 
             yield attach, {name: attach(name, DESK) for name in NETWORKS}
+
+    def console(self, stack, client):
+        program = self.programs[client, "client"]
+        port, password = self.console_login
+        env = dict(IRC_PASSWORD=password, IRC_DEVICE_ID=f"cli_{client}")
+        config = self.folder / "client.toml"
+        if client == "go":
+            args = ["-server", f"{HOST}:{port}", "-nick", "frontend", "-tls", "-ca-file", self.ca]
+        elif client == "roc":
+            args = [port, "frontend", "--interactive", "#test"]
+            env.update(IRC_UPSTREAM_TLS="true", IRC_UPSTREAM_HOST=HOST, IRC_UPSTREAM_CA_FILE=str(self.ca))
+        elif client == "gleam":
+            args = []
+            env.update(IRC_HOST=HOST, IRC_PORT=port, IRC_NICK="frontend", IRC_CA_FILE=str(self.ca))
+        elif client == "clojure":
+            args = [config]
+            config.write_text(f'''[client]
+host="{HOST}"
+port={port}
+nick="frontend"
+user="device-cli_clojure"
+password="{password}"
+[client.tls]
+trust_store={json.dumps(str(self.folder / "trust.p12"))}
+trust_password="{self.storepass}"
+''')
+        else:
+            args = ["--interactive", "--config", config]
+            config.write_text(f'''[client]
+server="{HOST}:{port}"
+server_name="localhost"
+ca_file={json.dumps(str(self.ca))}
+tls=true
+nick="frontend"
+user="frontend"
+password="{password}"
+''')
+        proc, until = spawn(stack, program, *args, interactive=True, **env)
+
+        def send(command):
+            proc.stdin.write(command + "\n")
+            proc.stdin.flush()
+
+        until(" 001 alice ")
+        writer = self.writers["alpha"]
+        slash = client in ("go", "roc")
+        nonce = secrets.token_hex(8)
+        text = f"from console {nonce}"
+        send(f"/msg writer {text}" if slash else f"PRIVMSG writer :{text}")
+        line = writer.until(text).splitlines()[-1]
+        assert ":alice!" in line and " PRIVMSG writer :" + text in line, line
+        writer.send(f"PRIVMSG alice :to console {nonce}")
+        reply = until(f"to console {nonce}")
+        assert ":writer!" in reply and " PRIVMSG alice " in reply, reply
+        send("/quit" if slash else "QUIT")
+        status = proc.wait(timeout=15)
+        assert status == 0, (client, status)
 
     def dispatch(self, desks, suffix):
         def send(name):
@@ -478,18 +552,27 @@ limit=50
                     again.check()
                     again.detach()
 
+                for client in self.clients:
+                    with ExitStack() as console:
+                        self.console(console, client)
+                    print(f"PASS  {self.server} server, {self.bouncer} bouncer, {client} client", flush=True)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--server", choices=LANGUAGES, help="restrict the upstream server")
     parser.add_argument("--bouncer", choices=LANGUAGES, help="restrict the bouncer")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--clients", action="store_true", help="test all interactive clients")
+    group.add_argument("--client", choices=LANGUAGES, help="test one interactive client")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O so test assertions are enabled")
     servers = [args.server] if args.server else LANGUAGES
     bouncers = [args.bouncer] if args.bouncer else LANGUAGES
-    programs = commands(args.root.resolve(), servers, bouncers)
+    clients = LANGUAGES if args.clients else ([args.client] if args.client else [])
+    programs = commands(args.root.resolve(), servers, bouncers, clients)
     if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
         raise OSError("requires Linux child subreaping")
     for server in servers:
@@ -497,9 +580,10 @@ def main():
             label = f"{server} servers, {bouncer} bouncer"
             print("START", label, flush=True)
             with tempfile.TemporaryDirectory(prefix="irc-device-") as directory:
-                Scenario(Path(directory).resolve(), programs, server, bouncer).check()
+                Scenario(Path(directory).resolve(), programs, server, bouncer, clients).check()
             print("PASS ", label, flush=True)
-    print(f"Passed {len(servers) * len(bouncers)} pairings")
+    pairs = len(servers) * len(bouncers)
+    print(f"Passed {pairs} pairings and {pairs * len(clients)} interactive client scenarios")
 
 
 if __name__ == "__main__":
