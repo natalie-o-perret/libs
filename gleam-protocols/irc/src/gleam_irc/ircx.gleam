@@ -3,6 +3,7 @@ import gleam/result
 import gleam_irc
 import gleam_irc/client
 import gleam_irc/config
+import gleam_irc/internal/journal
 import gleam_irc/transport.{type Socket}
 
 /// A raw-line interactive IRC client. TLS is enabled unless explicitly disabled.
@@ -14,6 +15,8 @@ pub fn main() -> Nil {
       int.parse(port_text) |> result.map_error(fn(_) { "invalid IRC_PORT" }),
     )
     use nick <- result.try(config.environment("IRC_NICK"))
+    use label <- result.try(config.optional("IRC_DEVICE_ID"))
+    use user <- result.try(journal.username(nick, label))
     use tls <- result.try(case config.environment("IRC_TLS") {
       Ok("false") if host == "127.0.0.1" -> Ok(False)
       Ok("true") | Error(_) -> Ok(True)
@@ -30,7 +33,7 @@ pub fn main() -> Nil {
           client.send(socket, gleam_irc.message("PASS", [password]))
         Error(_) -> Ok(Nil)
       })
-      use _ <- result.try(client.register(socket, nick, nick, nick))
+      use _ <- result.try(client.register(socket, nick, user, nick))
       interactive(socket)
     }
     transport.close(socket)

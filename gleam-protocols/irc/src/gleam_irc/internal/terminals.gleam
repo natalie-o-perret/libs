@@ -4,15 +4,24 @@
 import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam_irc.{type Message, Message, Prefix, message}
 import gleam_irc/bouncer
 import gleam_irc/internal/cap
+import gleam_irc/internal/journal.{type Journal}
 import gleam_irc/server
 
 pub type Terminal
 
+type Receipt {
+  NoReceipt
+  Shared
+  Cursor(Int)
+}
+
 pub opaque type Device {
   Device(
+    label: Option(String),
     welcomed: Bool,
     echo_enabled: Bool,
     deadline: Int,
@@ -27,11 +36,13 @@ pub type Group {
     clients: Dict(Terminal, Device),
     missed: List(String),
     replaying: Option(Terminal),
+    history: Journal,
+    history_limit: Int,
   )
 }
 
 @external(erlang, "irc_session_ffi", "output")
-fn enqueue(id: Terminal, lines: List(String), replay: Bool) -> Bool
+fn enqueue(id: Terminal, lines: List(String), receipt: Receipt) -> Bool
 
 @external(erlang, "irc_session_ffi", "ready")
 fn ready(id: Terminal) -> Nil
@@ -40,7 +51,11 @@ fn ready(id: Terminal) -> Nil
 fn disconnect(id: Terminal) -> Nil
 
 pub fn new(missed: List(String)) -> Group {
-  Group(dict.new(), missed, None)
+  restore(missed, journal.new(), 1000)
+}
+
+pub fn restore(missed: List(String), history: Journal, limit: Int) -> Group {
+  Group(dict.new(), missed, None, history, limit)
 }
 
 pub fn close_all(group: Group) {
@@ -64,9 +79,9 @@ fn output(
   group: Group,
   id: Terminal,
   lines: List(String),
-  replay: Bool,
+  receipt: Receipt,
 ) -> Group {
-  case enqueue(id, lines, replay) {
+  case enqueue(id, lines, receipt) {
     True -> group
     False -> detach(group, id)
   }
@@ -74,7 +89,7 @@ fn output(
 
 fn send(group: Group, id: Terminal, m: Message) -> Group {
   case gleam_irc.format(m) {
-    Ok(wire) -> output(group, id, [wire], False)
+    Ok(wire) -> output(group, id, [wire], NoReceipt)
     Error(_) -> group
   }
 }
@@ -97,14 +112,64 @@ pub fn attach(
   nick: String,
   channels: List(String),
 ) -> Group {
-  case dict.size(group.clients) >= limit {
-    True -> {
-      let _ = enqueue(id, ["ERROR :Terminal limit reached\r\n"], False)
+  attach_device(
+    group,
+    id,
+    echo_enabled,
+    None,
+    limit,
+    time,
+    online,
+    nick,
+    channels,
+  )
+}
+
+fn register(
+  group: Group,
+  label: Option(String),
+  limit: Int,
+) -> Result(Group, String) {
+  case dict.size(group.clients) >= limit, label {
+    True, _ -> Error("Terminal limit reached")
+    False, None -> Ok(group)
+    False, Some(name) -> {
+      use _ <- result.try(
+        case
+          list.any(dict.values(group.clients), fn(device) {
+            device.label == label
+          })
+        {
+          True -> Error("Device already attached")
+          False -> Ok(Nil)
+        },
+      )
+      use history <- result.try(journal.register(group.history, name))
+      Ok(Group(..group, history:))
+    }
+  }
+}
+
+pub fn attach_device(
+  group: Group,
+  id: Terminal,
+  echo_enabled: Bool,
+  label: Option(String),
+  limit: Int,
+  time: Int,
+  online: Bool,
+  nick: String,
+  channels: List(String),
+) -> Group {
+  case register(group, label, limit) {
+    Error(reason) -> {
+      let _ = enqueue(id, ["ERROR :" <> reason <> "\r\n"], NoReceipt)
       disconnect(id)
       group
     }
-    False -> {
-      let device = Device(False, echo_enabled, time + 120, time + 60, time, 0)
+    Ok(group) -> {
+      let device =
+        Device(label, False, echo_enabled, time + 120, time + 60, time, 0)
       let group = update(group, id, device)
       ready(id)
       case online {
@@ -129,24 +194,37 @@ fn welcome(
     Error(_) -> detach(group, id)
     Ok(lines) -> {
       let group = update(group, id, Device(..device, welcomed: True))
-      let group = output(group, id, lines, False)
+      let group = output(group, id, lines, NoReceipt)
       case dict.has_key(group.clients, id) {
         False -> group
-        True -> playback(group, id, nick)
+        True -> playback(group, id, nick, device.label)
       }
     }
   }
 }
 
-fn playback(group: Group, id: Terminal, nick: String) {
-  let done = local("NOTICE", [nick, "Replay complete"])
-  case group.replaying, group.missed {
-    None, [_, ..] -> {
-      let assert Ok(end) = gleam_irc.format(done)
-      let lines = list.reverse([end, ..group.missed])
-      output(Group(..group, replaying: Some(id)), id, lines, True)
+fn playback(group: Group, id: Terminal, nick: String, label: Option(String)) {
+  let assert Ok(end) =
+    gleam_irc.format(local("NOTICE", [nick, "Replay complete"]))
+  case label, group.replaying, group.missed {
+    Some(name), _, _ -> {
+      let lines = journal.backlog(group.history, name)
+      output(group, id, list.append(lines, [end]), Cursor(group.history.last))
     }
-    _, _ -> send(group, id, done)
+    None, None, [_, ..] -> {
+      let lines = list.reverse([end, ..group.missed])
+      output(Group(..group, replaying: Some(id)), id, lines, Shared)
+    }
+    _, _, _ -> output(group, id, [end], NoReceipt)
+  }
+}
+
+/// Resolve the label from the current authenticated socket, never from wire input.
+pub fn confirmed(group: Group, id: Terminal, position: Int) -> Group {
+  case dict.get(group.clients, id) {
+    Ok(Device(label: Some(name), ..)) ->
+      Group(..group, history: journal.confirm(group.history, name, position))
+    _ -> group
   }
 }
 
@@ -156,9 +234,11 @@ pub fn resume(group: Group, nick: String) -> Group {
   case group.replaying, group.missed {
     None, [_, ..] ->
       case
-        list.find(dict.to_list(group.clients), fn(pair) { pair.1.welcomed })
+        list.find(dict.to_list(group.clients), fn(pair) {
+          pair.1.welcomed && pair.1.label == None
+        })
       {
-        Ok(#(id, _)) -> playback(group, id, nick)
+        Ok(#(id, _)) -> playback(group, id, nick, None)
         Error(_) -> group
       }
     _, _ -> group
@@ -183,7 +263,7 @@ pub fn connected(group: Group, previous: String, nick: String) -> Group {
           False -> [identity(previous, "NICK", [nick]), notice]
         }
         case list.try_map(changes, gleam_irc.format) {
-          Ok(lines) -> output(group, id, lines, False)
+          Ok(lines) -> output(group, id, lines, NoReceipt)
           Error(_) -> detach(group, id)
         }
       }
@@ -214,18 +294,44 @@ pub fn tick(group: Group, time: Int) -> Group {
   })
 }
 
+/// Record once before fanout. Even a failed or evicted writer keeps its own
+/// unread messages. A sender without echo gets an empty FIFO confirmation.
+fn distribute(
+  group: Group,
+  line: String,
+  sender: Option(Terminal),
+  chat: Bool,
+) -> Group {
+  let history = case chat {
+    True -> journal.record(group.history, line, group.history_limit)
+    False -> group.history
+  }
+  let group = Group(..group, history:)
+  dict.fold(group.clients, group, fn(group, id, device) {
+    let receipt = case chat && device.label != None && group.history_limit > 0 {
+      True -> Cursor(history.last)
+      False -> NoReceipt
+    }
+    case sender == Some(id) && !device.echo_enabled {
+      True if receipt == NoReceipt -> group
+      True -> output(group, id, [], receipt)
+      False -> output(group, id, [line], receipt)
+    }
+  })
+}
+
 pub fn incoming(group: Group, m: Message, limit: Int) -> Group {
   case gleam_irc.format(m) {
     Error(_) -> group
     Ok(line) -> {
-      let group =
-        dict.fold(group.clients, group, fn(group, id, _) {
-          output(group, id, [line], False)
-        })
-      case dict.size(group.clients), m.command, m.params {
-        0, "PRIVMSG", [_, _] | 0, "NOTICE", [_, _] if limit > 0 ->
-          Group(..group, missed: list.take([line, ..group.missed], limit))
-        _, _, _ -> group
+      let chat = case m.command, m.params {
+        "PRIVMSG", [_, _] | "NOTICE", [_, _] -> True
+        _, _ -> False
+      }
+      let group = distribute(group, line, None, chat)
+      case chat && limit > 0 && dict.is_empty(group.clients) {
+        True -> Group(..group, missed: list.take([line, ..group.missed], limit))
+        False -> group
       }
     }
   }
@@ -254,13 +360,7 @@ pub fn outgoing(
 fn mirror(group: Group, sender: Terminal, nick: String, m: Message) -> Group {
   let copy = identity(nick, m.command, m.params) |> server.fit_output
   case copy.command == m.command, gleam_irc.format(copy) {
-    True, Ok(line) ->
-      dict.fold(group.clients, group, fn(group, id, device) {
-        case sender != id || device.echo_enabled {
-          True -> output(group, id, [line], False)
-          False -> group
-        }
-      })
+    True, Ok(line) -> distribute(group, line, Some(sender), True)
     _, _ -> group
   }
 }

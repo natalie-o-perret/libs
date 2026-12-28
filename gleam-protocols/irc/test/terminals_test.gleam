@@ -3,6 +3,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam_irc.{message}
+import gleam_irc/internal/journal
 import gleam_irc/internal/terminals.{type Terminal}
 import gleeunit/should
 
@@ -121,5 +122,44 @@ pub fn self_messages_arrive_once_test() {
     drained(first) |> should.equal([command <> " {Me} self\r\n"])
     drained(other) |> should.equal([command <> " {Me} self\r\n"])
   })
+  terminals.close_all(group)
+}
+
+fn named(group, id) {
+  terminals.attach_device(
+    group,
+    id,
+    False,
+    Some("phone"),
+    16,
+    0,
+    True,
+    "shared",
+    [],
+  )
+}
+
+pub fn stale_ack_and_legacy_queue_test() {
+  let first = responsive()
+  let replacement = responsive()
+  let old = "PRIVMSG #room shared\r\n"
+  let fresh = "PRIVMSG #room new\r\n"
+  let group = terminals.new([old]) |> named(first) |> terminals.resume("shared")
+  list.contains(drained(first), old) |> should.be_false
+  let group =
+    group
+    |> terminals.incoming(message("PRIVMSG", ["#room", "new"]), 10)
+    |> terminals.detach(first)
+    |> named(replacement)
+    |> terminals.confirmed(first, 1)
+  journal.backlog(group.history, "phone") |> should.equal([fresh])
+  let replay = drained(replacement)
+  list.contains(replay, old) |> should.be_false
+  list.contains(replay, fresh) |> should.be_true
+  let group = terminals.confirmed(group, replacement, 1)
+  journal.backlog(group.history, "phone") |> should.equal([])
+  let legacy = responsive()
+  let group = connect(group, legacy)
+  list.contains(drained(legacy), old) |> should.be_true
   terminals.close_all(group)
 }

@@ -1,67 +1,33 @@
 import gleam/int
 import gleam/io
-import gleam/option.{None, Some}
+import gleam/list
 import gleam/result
-import gleam_irc
 import gleam_irc/auth
 import gleam_irc/config
+import gleam_irc/internal/journal
+import gleam_irc/internal/networks.{type Profile}
 import gleam_irc/internal/session
 import gleam_irc/internal/storage
-import gleam_irc/server
 import gleam_irc/transport
 
-/// Maintain a single upstream identity across local terminal sessions.
+type Runtime {
+  Runtime(
+    listener: transport.Listener,
+    credential: auth.Credential,
+    network: session.Network,
+    saved: storage.Snapshot,
+    history: journal.Journal,
+    announcement: String,
+  )
+}
+
+/// Bind and authenticate every state file before contacting any upstream.
 pub fn main() -> Nil {
   let startup = {
-    use password <- result.try(config.environment("IRC_PASSWORD"))
-    use _ <- result.try(gleam_irc.format(gleam_irc.message("PASS", [password])))
-    use credential <- result.try(auth.credential(password))
-    use host <- result.try(config.environment("IRC_UPSTREAM_HOST"))
-    use port <- result.try(number("IRC_UPSTREAM_PORT", 1, 65_535))
-    use listen_port <- result.try(number("IRC_LISTEN_PORT", 0, 65_535))
-    use setting <- result.try(config.optional("IRC_UPSTREAM_TLS"))
-    use tls <- result.try(case setting {
-      None | Some("true") -> Ok(True)
-      Some("false") if host == "127.0.0.1" -> Ok(False)
-      _ -> Error("Only 127.0.0.1 permits IRC_UPSTREAM_TLS=false")
-    })
-    use name <- result.try(config.optional("IRC_UPSTREAM_NICK"))
-    let nick = option.unwrap(name, "bouncer")
-    use _ <- result.try(case server.valid_nick(nick) {
-      True -> Ok(Nil)
-      False -> Error("invalid IRC_UPSTREAM_NICK")
-    })
-    use pass <- result.try(config.optional("IRC_UPSTREAM_PASSWORD"))
-    use _ <- result.try(case pass {
-      None -> Ok("")
-      Some(secret) -> gleam_irc.format(gleam_irc.message("PASS", [secret]))
-    })
-    use size <- result.try(config.optional("IRC_HISTORY_LIMIT"))
-    use limit <- result.try(bounded(option.unwrap(size, "100"), 0, 1000))
-    use clients <- result.try(config.optional("IRC_CLIENT_LIMIT"))
-    use client_limit <- result.try(bounded(option.unwrap(clients, "16"), 1, 64))
-    use ca <- result.try(config.optional("IRC_UPSTREAM_CA_FILE"))
-    use path <- result.try(config.optional("IRC_STATE_FILE"))
-    use binding <- result.try(config.binding())
-    use listener <- result.try(transport.listen(listen_port, binding))
-    use saved <- result.try(storage.open(
-      path,
-      password,
-      host,
-      port,
-      tls,
-      nick,
-      limit,
-    ))
-    let network =
-      session.Network(host, port, tls, pass, limit, ca, saved.0, client_limit)
-    io.println(
-      config.listener_name(binding, "bouncer") <> int.to_string(listener.1),
-    )
-    let outcome = session.run(listener.0, credential, network, saved.1)
-    storage.close(saved.0)
-    transport.close_listener(listener.0)
-    outcome
+    use profiles <- result.try(networks.load())
+    use runtimes <- result.try(list.try_map(profiles, prepare))
+    list.each(runtimes, fn(runtime) { io.println(runtime.announcement) })
+    supervise(runtimes, launch, cleanup)
   }
   case startup {
     Ok(_) -> Nil
@@ -69,17 +35,60 @@ pub fn main() -> Nil {
   }
 }
 
-fn number(name: String, low: Int, high: Int) -> Result(Int, String) {
-  use text <- result.try(config.environment(name))
-  bounded(text, low, high)
+fn prepare(p: Profile) -> Result(Runtime, String) {
+  use credential <- result.try(auth.credential(p.password))
+  use listener <- result.try(transport.listen(p.listen_port, p.binding))
+  use saved <- result.try(storage.open(
+    p.path,
+    p.password,
+    p.host,
+    p.port,
+    p.tls,
+    p.nick,
+    p.limit,
+    p.name,
+  ))
+  let label = case p.name {
+    "" -> ""
+    name -> "[" <> name <> "] "
+  }
+  let network =
+    session.Network(
+      label,
+      p.host,
+      p.port,
+      p.tls,
+      p.pass,
+      p.limit,
+      p.ca,
+      saved.0,
+      p.client_limit,
+    )
+  let role = case p.name {
+    "" -> "bouncer"
+    name -> "bouncer [" <> name <> "]"
+  }
+  let announcement =
+    config.listener_name(p.binding, role) <> int.to_string(listener.1)
+  Ok(Runtime(listener.0, credential, network, saved.1, saved.2, announcement))
 }
 
-fn bounded(text: String, low: Int, high: Int) -> Result(Int, String) {
-  case int.parse(text) {
-    Ok(n) if n >= low && n <= high -> Ok(n)
-    _ -> Error("invalid IRC port, history limit or client limit")
-  }
+fn launch(r: Runtime) -> Result(Nil, String) {
+  session.run(r.listener, r.credential, r.network, r.saved, r.history)
+  |> result.map_error(fn(reason) { r.network.label <> reason })
 }
+
+fn cleanup(r: Runtime) -> Nil {
+  transport.close_listener(r.listener)
+  storage.close(r.network.store)
+}
+
+@external(erlang, "irc_networks_ffi", "supervise")
+fn supervise(
+  runtimes: List(Runtime),
+  launch: fn(Runtime) -> Result(Nil, String),
+  cleanup: fn(Runtime) -> Nil,
+) -> Result(Nil, String)
 
 @external(erlang, "irc_config_ffi", "fail")
 fn fail(message: String) -> Nil

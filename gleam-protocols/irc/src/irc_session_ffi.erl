@@ -13,11 +13,11 @@ accept(Owner, Listener, Credential) ->
     case irc_transport_ffi:accept_client(Listener) of
         {ok, S} ->
             case authenticate(S, Credential) of
-                {ok, Echo} ->
+                {ok, {Echo, Label}} ->
                     Pid = spawn(fun() -> terminal(Owner, S) end),
                     case irc_transport_ffi:handoff(S, Pid) of
                         ok ->
-                            Owner ! {attach, self(), Pid, Echo},
+                            Owner ! {attach, self(), Pid, Echo, Label},
                             receive accepted -> ok after 10000 -> disconnect(Pid) end;
                         _ -> disconnect(Pid), irc_transport_ffi:close(S)
                     end;
@@ -33,7 +33,7 @@ authenticate(S, Credential) ->
     case irc_transport_ffi:setopts(S, [{send_timeout, 250}]) of
         ok ->
             {ok, Timer} = timer:apply_after(30000, irc_transport_ffi, close, [S]),
-            try gleam_irc@bouncer:authenticate_terminal(S, Credential)
+            try gleam_irc@bouncer:authenticate_device(S, Credential)
             after timer:cancel(Timer) end;
         Error -> Error
     end.
@@ -44,9 +44,9 @@ arm(Socket) -> irc_transport_ffi:setopts(Socket, [{active, once}]) =:= ok.
 
 %% The session is the sole producer. The welcome snapshot and one bounded
 %% replay are each a single work item. All other items contain one IRC line.
-output(Pid, Lines, Replay) ->
+output(Pid, Lines, Receipt) ->
     case process_info(Pid, message_queue_len) of
-        {message_queue_len, N} when N < 64 -> Pid ! {write, Lines, Replay}, true;
+        {message_queue_len, N} when N < 64 -> Pid ! {write, Lines, Receipt}, true;
         %% The worker owns its socket. Do not drain a stalled backlog on eviction.
         {message_queue_len, _} -> exit(Pid, kill), false;
         undefined -> false
@@ -67,10 +67,14 @@ terminal_loop(Owner, Socket = {_, S}) ->
                 true -> terminal_loop(Owner, Socket);
                 false -> ok
             end;
-        {write, Lines, Replay} ->
+        {write, Lines, Receipt} ->
             case lists:all(fun(Line) -> irc_transport_ffi:send(Socket, Line) =:= {ok, nil} end, Lines) of
                 true ->
-                    case Replay of true -> Owner ! {replayed, self()}; false -> ok end,
+                    case Receipt of
+                        shared -> Owner ! {replayed, self()};
+                        {cursor, Seq} -> Owner ! {confirmed, self(), Seq};
+                        no_receipt -> ok
+                    end,
                     terminal_loop(Owner, Socket);
                 false -> ok
             end;
@@ -90,14 +94,15 @@ terminal_loop(Owner, Socket = {_, S}) ->
 
 event(Acceptor, Up) ->
     receive
-        {attach, Worker, Pid, Echo} ->
+        {attach, Worker, Pid, Echo, Label} ->
             monitor(process, Pid),
             Worker ! accepted,
-            {attached, Pid, Echo};
+            {attached, Pid, Echo, Label};
         {'DOWN', _, process, Acceptor, _} -> stopped;
         {'DOWN', _, process, Pid, _} -> {detached, Pid};
         {local, _, _} = Event -> Event;
         {replayed, _} = Event -> Event;
+        {confirmed, _, _} = Event -> Event;
         session_tick ->
             erlang:send_after(1000, self(), session_tick),
             tick;
