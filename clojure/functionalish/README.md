@@ -1,7 +1,7 @@
 # functionalish
 
-An idiomatic Clojure port of the functional areas in
-[`natalie-o-perret/go-libs`](https://github.com/natalie-o-perret/go-libs/tree/71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7/functionalish).
+An idiomatic Clojure port of [`go/functionalish`](../../go/functionalish)
+from the [original Go snapshot](../PORTING.md).
 This module uses Clojure 1.12.7 and the JDK, with no extra runtime dependencies.
 It is a behavioural port, not a source-compatible Go API.
 

@@ -1,9 +1,9 @@
-# clojure-libs
+# Clojure libraries
 
 Clojure ports of the protocol, SQL, structured-data, OpenAPI and functional
-libraries in [go-libs](https://github.com/natalie-o-perret/go-libs).
+libraries in [`go/`](../go).
 
-The port targets behaviour, not Go syntax. Clojure's persistent collections,
+The port aims to preserve Go library behaviour. Clojure's persistent collections,
 lazy sequences, transducers and threading macros replace the corresponding
 Go wrappers. JVM libraries supply established codecs and transports where useful.
 
@@ -23,7 +23,7 @@ Each directory has its own `deps.edn` and can be used independently.
 | [protocols/torrent](protocols/torrent) | BEP 3 BitTorrent |
 
 See [PORTING.md](PORTING.md) and each module's README for compatibility details
-and remaining work. This is a staged port, not a claim of complete Go parity.
+and remaining work. Some Go features are still in progress.
 
 ## Requirements
 
@@ -31,11 +31,13 @@ Clojure CLI and Java 21 or newer. Dependencies are pinned in each `deps.edn`.
 
 ## Use a module
 
-For a local checkout, add only the module you need to your application's `deps.edn`:
+Clone [libs](https://github.com/natalie-o-perret/libs) beside your application.
+Add the module you need to your application's `deps.edn`. The library coordinates
+and namespaces keep their `clojure-libs` prefix.
 
 ```clojure
 {:deps {org.clojure/clojure {:mvn/version "1.12.7"}
-        clojure-libs/data {:local/root "../clojure-libs/data"}}}
+        clojure-libs/data {:local/root "../libs/clojure/data"}}}
 ```
 
 ```clojure
@@ -44,20 +46,20 @@ For a local checkout, add only the module you need to your application's `deps.e
 ;; => {"hello" "world"}
 ```
 
-Adjust the checkout path to your directory layout. For a Git dependency, pin the
-latest code checkpoint's full commit SHA:
+For a Git dependency, pin a full commit SHA from this repository and set
+`:deps/root` to the module's path under `clojure/`.
 
 ```clojure
 {:deps {org.clojure/clojure {:mvn/version "1.12.7"}
         clojure-libs/data
-        {:git/url "https://github.com/natalie-o-perret/clojure-libs.git"
-         :git/sha "e2534fe2b5a2bf1e8ee3278db58cde7f50bd33b1"
-         :deps/root "data"}}}
+        {:git/url "https://github.com/natalie-o-perret/libs.git"
+         :git/sha "47ec3723aeae8082ae1531ec8d85840ef2818fe4"
+         :deps/root "clojure/data"}}}
 ```
 
 ## Development
 
-From the repository root:
+Run these commands from `clojure/`.
 
 ```sh
 clojure -M:fmt-check
@@ -69,18 +71,18 @@ clojure -M:test
 `check` loads every production namespace. Clojure does not have a static
 typecheck step. `clojure -M:fmt` applies the same formatter used by CI.
 
-Each module can also run its tests on its own:
+To test one module, start in `clojure/` and enter its directory.
 
 ```sh
 cd functionalish
 clojure -M:test
 ```
 
-The root `deps.edn` links the modules through local dependencies. Runtime
-module dependencies do not include development tooling.
+The [workspace manifest](deps.edn) links the modules locally. Development
+tools are excluded from runtime dependencies.
 
-[JMH benchmarks](bench/README.md) measure runtime and allocations. PR checks
-compare base/head on the same runner and publish an informational job summary.
+[JMH benchmarks](bench/README.md) measure runtime and allocations. Pull requests
+touching Clojure compare base and head on one runner when a baseline exists.
 
 ## Licence
 

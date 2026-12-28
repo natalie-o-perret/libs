@@ -1,6 +1,6 @@
 # Torrent
 
-Clojure port of `go-libs/protocols/torrent` at
+Clojure port of [`go/protocols/torrent`](../../../go/protocols/torrent) at
 `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`.
 Requires Clojure 1.12.7 and JDK 17 or newer. No runtime dependencies beyond Clojure and the JDK.
 

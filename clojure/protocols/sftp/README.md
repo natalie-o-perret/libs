@@ -1,6 +1,6 @@
 # SFTP
 
-Clojure port of `natalie-o-perret/go-libs/protocols/sftp` at
+Clojure port of [`go/protocols/sftp`](../../../go/protocols/sftp) at
 `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`, using SFTP version 3.
 Requires Clojure 1.12.7 and Java 17 or newer. The daemon uses Apache MINA SSHD
 2.21.0, with its Ed25519 provider `net.i2p.crypto/eddsa` 0.3.0. No custom SSH or crypto.

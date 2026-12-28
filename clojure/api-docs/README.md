@@ -170,7 +170,7 @@ values, and arbitrary `WithTemplate` HTML are not accepted as options. Use an
 application-owned page for arbitrary executable extensions, with normal escaping
 and content security policy checks.
 
-Ported from `go-libs/api-docs` at revision
+Ported from [`go/api-docs`](../../go/api-docs) at revision
 `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`. Go type reflection, Go framework
 adapters, and Go embedding are replaced by explicit schemas, Ring, and classpath
 resources. The router is synchronous and does not include an HTTP server.

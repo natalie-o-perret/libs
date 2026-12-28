@@ -190,7 +190,7 @@
                                    (state/reply server id "258" "Running Clojure")
                                    (state/reply server id "259" (str "admin@" (:name server)))])
     "INFO" (reduce state/combine [(state/reply server id "371" "clojure-libs - a Clojure IRC server")
-                                  (state/reply server id "371" "https://github.com/natalie-o-perret/go-libs/tree/main/protocols/irc")
+                                  (state/reply server id "371" "https://github.com/natalie-o-perret/libs/tree/main/clojure/protocols/irc")
                                   (state/reply server id "374" "End of INFO")])
     "STATS" (let [query (if (seq (:params msg)) (message/param msg 0) "?")
                   end (state/reply server id "219" query "End of STATS report")]

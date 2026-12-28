@@ -1,8 +1,11 @@
 # Benchmarks
 
-Run from the repository root with Java 21 or newer:
+Use JDK 21 or newer and run from `clojure/`. Save the baseline before
+switching to the revision you want to measure.
 
 ```sh
+clojure -M:bench -rff target/base.json
+# Switch to the revision under test.
 clojure -M:bench -rff target/head.json
 clojure -M:bench-report target/base.json target/head.json
 ```
@@ -28,8 +31,10 @@ Fixtures are constructed outside measurement and validated before each trial.
 Returned results are consumed by JMH. Measurements include one Clojure function
 dispatch per operation. B/op is allocated bytes, not retained heap size.
 
-Every PR runs base and head sequentially on the same runner, using the head's
-identical harness and fixtures with each revision's own runtime dependencies.
+Pull requests touching `clojure/` or the [benchmark workflow](../../.github/workflows/clojure-benchmarks.yml)
+run base and head sequentially on the same runner. Both use the head harness
+and fixtures with each revision's own runtime dependencies. When the base
+lacks `clojure/deps.edn`, the workflow measures and reports only the head.
 The benchmark check's job summary shows time, confidence intervals, allocation
 and relative time changes. Performance numbers are informational, not a blocking
 threshold on shared GitHub runners. Execution or comparison errors still fail.

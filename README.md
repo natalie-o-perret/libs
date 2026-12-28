@@ -1,17 +1,18 @@
 # libs
 
-Libraries for Blood, Gleam, Go and Roc. Each language keeps its own build
+Libraries for Blood, Clojure, Gleam, Go and Roc. Each language keeps its own build
 tools and package layout. Run the commands in each guide from its language
 directory.
 
 | Language | Start here | IRC |
 | --- | --- | --- |
 | [Blood](blood/) | [Build and test the workspace](blood/README.md) | [CLI and bouncer](blood/protocols/irc/) |
+| [Clojure](clojure/) | [Use the JVM modules](clojure/README.md) | [Client, server and bouncer](clojure/protocols/irc/) |
 | [Gleam](gleam/) | [Build the Erlang packages](gleam/README.md) | [CLI and bouncer](gleam/gleam-protocols/irc/) |
 | [Go](go/) | [Use the Go modules](go/README.md) | [CLI and bouncer](go/protocols/irc/) |
 | [Roc](roc/) | [Build standalone packages](roc/README.md) | [CLI and bouncer](roc/protocols/irc/) |
 
-All four implementations include FTP, IRC, SFTP, BitTorrent and structured
+All five implementations include FTP, IRC, SFTP, BitTorrent and structured
 data libraries. The guides describe the features available in each language.
 
 ## Updating an existing checkout
@@ -31,7 +32,8 @@ for version tags, historical branches and the original Git commits.
 ## Cross-language tests
 
 [Run the IRC conformance suite](conformance/irc/devices.py) on Linux to test
-all 16 combinations of real servers and bouncers. Each pair uses two TLS
+the 16 server and bouncer combinations across Blood, Gleam, Go and Roc.
+Clojure runs its own socket tests. Each cross-language pair uses two TLS
 upstreams and two devices per network. The test checks isolation, duplicate
 logins, messages missed during detach and state after restart.
 

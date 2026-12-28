@@ -1,6 +1,6 @@
 # IRC
 
-A staged Clojure port of `natalie-o-perret/go-libs/protocols/irc` at
+A staged Clojure port of [`go/protocols/irc`](../../../go/protocols/irc) at
 `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`.
 The client, standalone server, account-isolated bouncer and active/passive DCC transfers
 run over real sockets. This is not yet a full replacement for the Go ircd.

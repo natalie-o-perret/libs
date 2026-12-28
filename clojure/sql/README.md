@@ -49,7 +49,7 @@ concurrently. Discard a borrowed connection if rollback fails. Auto-commit is no
 restored in that case, since doing so could commit the failed operation. This
 module does not manage pools, retries, or savepoints.
 
-Ported from `go-libs/sql` at revision
+Ported from [`go/sql`](../../go/sql) at revision
 `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`. Go struct pointer bindings become
 explicit map bindings. Unlike the original streaming API, cursor errors are not
 silently discarded.

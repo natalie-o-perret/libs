@@ -1,11 +1,11 @@
 # data
 
-Clojure port of `go-libs/data` at `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`.
+Clojure port of [`go/data`](../../go/data) at `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`.
 Requires Clojure 1.12.7 and Java 17 or newer. Dependencies are pinned in `deps.edn`.
 
 ## Use
 
-Add this module with `clojure-libs/data {:local/root "path/to/clojure-libs/data"}`
+Add this module with `clojure-libs/data {:local/root "path/to/libs/clojure/data"}`
 in your project's `:deps`.
 
 ```clojure

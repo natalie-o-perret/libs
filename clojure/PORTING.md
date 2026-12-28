@@ -1,6 +1,7 @@
 # Porting status
 
-Reference: [go-libs at 71d13e4](https://github.com/natalie-o-perret/go-libs/tree/71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7).
+The port uses the [original Go snapshot](https://github.com/natalie-o-perret/libs/tree/71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7)
+at `71d13e4`. Current Go sources live in [`go/`](../go).
 
 This document records the staged port's scope. A module being present does not
 mean every Go API, command, wire extension or formatting choice is identical.

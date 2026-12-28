@@ -1,6 +1,6 @@
 # FTP and FTPS
 
-Clojure port of `natalie-o-perret/go-libs/protocols/ftp` at
+Clojure port of [`go/protocols/ftp`](../../../go/protocols/ftp) at
 `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`.
 Uses Apache Commons Net 3.13.0, Apache FtpServer 1.2.1, and tomlj 1.1.1.
 Requires Clojure 1.12.7 and Java 17 or newer.

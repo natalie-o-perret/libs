@@ -1,7 +1,10 @@
-name: benchmarks
+name: Clojure benchmarks
 
-on:
+"on":
   pull_request:
+    paths:
+      - 'clojure/**'
+      - '.github/workflows/clojure-benchmarks.yml'
 
 permissions:
   contents: read
@@ -11,11 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           path: head
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
@@ -28,19 +32,35 @@ jobs:
         with:
           cli: 1.12.5.1664
       - name: Share the head benchmark harness
-        working-directory: head
+        working-directory: head/clojure
         run: >-
           clojure -M -e '(require (quote clojure.edn) (quote clojure.java.io))
           (prn {:aliases {:bench (update (get-in (clojure.edn/read-string (slurp "deps.edn")) [:aliases :bench])
           :extra-paths #(mapv (fn [path] (.getCanonicalPath (clojure.java.io/file path))) %))}})'
           > "$RUNNER_TEMP/bench-deps.edn"
       - name: Benchmark base
-        working-directory: base
+        id: baseline
+        if: hashFiles('base/clojure/deps.edn') != ''
+        working-directory: base/clojure
         run: clojure -Sdeps "$(cat "$RUNNER_TEMP/bench-deps.edn")" -M:bench -rff "$RUNNER_TEMP/base.json"
       - name: Benchmark head
-        working-directory: head
+        working-directory: head/clojure
         run: clojure -Sdeps "$(cat "$RUNNER_TEMP/bench-deps.edn")" -M:bench -rff "$RUNNER_TEMP/head.json"
       - name: Compare results
-        working-directory: head
+        if: steps.baseline.outcome == 'success'
+        working-directory: head/clojure
         shell: bash
         run: clojure -M:bench-report "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report the initial Clojure benchmark
+        if: steps.baseline.outcome == 'skipped'
+        shell: bash
+        run: |
+          {
+            echo '## JVM benchmarks'
+            echo
+            echo 'The base revision has no Clojure workspace. These are the first head measurements.'
+            echo
+            echo '| Case | Head us/op | Head B/op |'
+            echo '| --- | ---: | ---: |'
+            jq -er '.[] | "| \(.params.operation) | \(.primaryMetric.score) | \(.secondaryMetrics["gc.alloc.rate.norm"].score) |"' "$RUNNER_TEMP/head.json"
+          } >> "$GITHUB_STEP_SUMMARY"
