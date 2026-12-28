@@ -1,7 +1,9 @@
-"""Exercise the real daemon and interactive client entry points locally."""
+"""Run three native IRC programmes on loopback with isolated test secrets."""
 
-import os
 import ctypes
+import os
+import socket
+from contextlib import contextmanager
 import queue
 import signal
 import subprocess
@@ -32,7 +34,7 @@ def until(process, expected, timeout=15):
             break
         lines.append(line)
         if expected in line:
-            return line
+            return "".join(lines)
     raise AssertionError(f"Missing {expected!r}: {lines!r}")
 
 
@@ -75,6 +77,104 @@ def stop(process):
     raise AssertionError("CLI process group survived cleanup")
 
 
+@contextmanager
+def run(module, **settings):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("IRC_")}
+    process = subprocess.Popen(
+        ["gleam", "run", "-m", "gleam_irc/" + module],
+        env=dict(env, **settings),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        yield process
+    finally:
+        stop(process)
+
+
+def client(port, nick, password):
+    return run(
+        "ircx",
+        IRC_HOST="127.0.0.1",
+        IRC_PORT=port,
+        IRC_NICK=nick,
+        IRC_TLS="false",
+        IRC_PASSWORD=password,
+    )
+
+
+def send(process, *lines):
+    process.stdin.write("\n".join(lines) + "\n")
+    process.stdin.flush()
+
+
+def check_bouncer(observer, upstream_port):
+    with run(
+        "ircb",
+        IRC_LISTEN_PORT="0",
+        IRC_PASSWORD="local-secret",
+        IRC_UPSTREAM_HOST="127.0.0.1",
+        IRC_UPSTREAM_PORT=upstream_port,
+        IRC_UPSTREAM_TLS="false",
+        IRC_UPSTREAM_NICK="persistent",
+        IRC_UPSTREAM_PASSWORD="secret",
+        IRC_HISTORY_LIMIT="2",
+    ) as bouncer:
+        line = until(bouncer, "IRC loopback bouncer started on 127.0.0.1:")
+        local = line.strip().rsplit(":", 1)[1]
+        until(bouncer, "IRC upstream registered")
+        send(observer, "JOIN #room")
+        until(observer, "JOIN #room")
+        with client(local, "terminal", "local-secret") as first:
+            until(first, "001 persistent")
+            send(first, "JOIN #room")
+            until(observer, "persistent!ircb@localhost JOIN #room")
+            until(first, "JOIN #room")
+            send(first, "@spoof=yes :fake PRIVMSG #room :online message")
+            line = until(observer, "online message")
+            assert ":persistent!ircb@localhost PRIVMSG #room" in line
+            assert "spoof" not in line and "fake" not in line
+            send(first, "PING local-check")
+            until(first, "PONG local-check")
+            with socket.create_connection(("127.0.0.1", int(local)), timeout=5) as busy:
+                busy.sendall(b"PASS local-secret\r\nNICK busy\r\nUSER busy 0 * :busy\r\n")
+                assert busy.makefile("rb").readline(512) == b"ERROR :Already attached\r\n"
+            send(first, "DETACH")
+            assert first.wait(timeout=5) == 0
+
+        send(observer, "PRIVMSG #room expired", "PRIVMSG #room retained",
+             "PRIVMSG persistent private", "PING sent")
+        until(observer, "PONG sent")
+        # No upstream registration or missed lines go to a failed login.
+        with socket.create_connection(("127.0.0.1", int(local)), timeout=5) as bad:
+            bad.sendall(b"PASS wrong\r\n")
+            assert bad.makefile("rb").readline(512) == b"ERROR :Registration failed\r\n"
+
+        with client(local, "other", "local-secret") as second:
+            replay = until(second, "Replay complete")
+            assert "001 persistent" in replay and "JOIN #room" in replay, replay
+            assert "expired" not in replay, replay
+            assert replay.index("retained") < replay.index("private"), replay
+            send(second, "QUIT :close terminal")
+            assert second.wait(timeout=5) == 0
+
+        with client(local, "third", "local-secret") as third:
+            replay = until(third, "Replay complete")
+            assert "retained" not in replay and "private" not in replay, replay
+            assert "JOIN #room" in replay
+            send(third, "QUIT")
+            assert third.wait(timeout=5) == 0
+
+        # Only a genuine upstream failure should reconnect and rejoin.
+        send(observer, "KILL persistent :reconnect test")
+        until(bouncer, "IRC upstream unavailable")
+        until(bouncer, "IRC upstream registered")
+        until(observer, "persistent!ircb@localhost JOIN #room")
+        print("Bouncer: detached session, authentication, bounded replay and rejoin passed")
+
+
 def main():
     # Linux subreaping lets this test adopt and reap launcher descendants.
     libc = ctypes.CDLL(None, use_errno=True)
@@ -87,57 +187,21 @@ def main():
             "[accounts]\naccount = 'IRC_TEST_PASSWORD'\n"
             "[operators]\nadmin = 'IRC_TEST_PASSWORD'\n"
         )
-        env = dict(os.environ, IRC_CONFIG=str(config), IRC_TEST_PASSWORD="secret")
-        daemon = subprocess.Popen(
-            ["gleam", "run", "-m", "gleam_irc/ircd"],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            bufsize=1,
-            start_new_session=True,
-        )
-        try:
+        with run("ircd", IRC_CONFIG=str(config), IRC_TEST_PASSWORD="secret") as daemon:
             line = until(daemon, "IRC loopback listener started on 127.0.0.1:")
             port = line.strip().rsplit(":", 1)[1]
-            client = subprocess.Popen(
-                ["gleam", "run", "-m", "gleam_irc/ircx"],
-                env=dict(
-                    env,
-                    IRC_HOST="127.0.0.1",
-                    IRC_PORT=port,
-                    IRC_NICK="cli",
-                    IRC_TLS="false",
-                    IRC_PASSWORD="secret",
-                ),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                bufsize=1,
-                start_new_session=True,
-            )
-            try:
-                until(client, "001 cli")
-                client.stdin.write("PING cli-token\n")
-                client.stdin.flush()
-                until(client, "PONG cli-token")
-                client.stdin.write("OPER admin secret\n")
-                client.stdin.flush()
-                until(client, "381 cli")
-                client.stdin.write("STATS u\n")
-                client.stdin.flush()
-                until(client, "242 cli")
-                client.stdin.write("QUIT :done\n")
-                client.stdin.flush()
-                assert client.wait(timeout=5) == 0
-            finally:
-                stop(client)
-        finally:
-            stop(daemon)
-        print(
-            "CLI loopback: TOML accounts/operators, authenticated registration, PING, OPER, STATS, QUIT and process-group cleanup passed"
-        )
+            with client(port, "cli", "secret") as observer:
+                until(observer, "001 cli")
+                send(observer, "PING cli-token")
+                until(observer, "PONG cli-token")
+                send(observer, "OPER admin secret")
+                until(observer, "381 cli")
+                send(observer, "STATS u")
+                until(observer, "242 cli")
+                check_bouncer(observer, port)
+                send(observer, "QUIT :done")
+                assert observer.wait(timeout=5) == 0
+        print("CLI loopback: registration, PING, OPER, STATS, QUIT and cleanup passed")
 
 
 if __name__ == "__main__":

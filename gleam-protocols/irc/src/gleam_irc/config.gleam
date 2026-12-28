@@ -1,6 +1,7 @@
 import gleam/bit_array
 import gleam/dict
 import gleam/list
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import gleam_irc/auth
@@ -125,3 +126,7 @@ pub fn environment(name: String) -> Result(String, String)
 
 @external(erlang, "irc_config_ffi", "read_file")
 fn read_file(path: String) -> Result(String, String)
+
+/// Missing values are permitted, malformed values still fail configuration.
+@external(erlang, "irc_config_ffi", "optional")
+pub fn optional(name: String) -> Result(Option(String), String)

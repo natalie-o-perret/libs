@@ -1,6 +1,7 @@
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import gleam_sftp.{Channel, Packet}
 import gleam_sftp/attrs
 import gleam_sftp/backend
@@ -158,8 +159,10 @@ pub fn durable_filesystem_test() {
     metadata.size |> should.equal(Some(3))
     let assert #(fs, response.Handle(d)) =
       osfs.handle(fs, request.OpenDir("/b"))
-    let assert #(fs, response.Names([response.Name("f", _, _)])) =
+    let assert #(fs, response.Names([response.Name("f", display, _)])) =
       osfs.handle(fs, request.ReadDir(d))
+    string.starts_with(display, "-rw-r----- ") |> should.be_true
+    string.ends_with(display, " f") |> should.be_true
     let assert #(fs, response.Status(1, _, _)) =
       osfs.handle(fs, request.ReadDir(d))
     let assert #(fs, response.Status(0, _, _)) =

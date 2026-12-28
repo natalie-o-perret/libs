@@ -12,11 +12,11 @@ parts of `go-libs/functionalish`.
 
 | Directory | Package | Scope |
 | --- | --- | --- |
-| [`gleam-protocols/irc`](gleam-protocols/irc) | `gleam_irc` | IRC protocol, client, server, and related tools |
+| [`gleam-protocols/irc`](gleam-protocols/irc) | `gleam_irc` | [IRC server, persistent bouncer and interactive client](gleam-protocols/irc/README.md#run-all-three-locally) |
 | [`gleam-protocols/ftp`](gleam-protocols/ftp) | `gleam_ftp` | FTP and FTPS |
 | [`gleam-protocols/sftp`](gleam-protocols/sftp) | `gleam_sftp` | SFTP |
 | [`gleam-protocols/torrent`](gleam-protocols/torrent) | `gleam_torrent` | BitTorrent primitives |
-| [`gleam-sql`](gleam-sql) | `gleam_sql` | Typed SQL decoding, queries, and transactions |
+| [`gleam-sql`](gleam-sql) | `gleam_sql` | Typed SQLite queries, scoped cursors and transactions |
 | [`gleam-data`](gleam-data) | `gleam_data` | Codecs, traversal, transformations, and rendering |
 
 Each package has its own `gleam.toml`, dependency lockfile, tests, and README.
@@ -44,16 +44,17 @@ gleam_irc = { path = "../gleam-libs/gleam-protocols/irc" }
 
 ## Development
 
-Install Gleam 1.19.0, Erlang/OTP 29, rebar3 3.27.0, and Python 3, then run:
+Install Gleam 1.19.0, Erlang/OTP 29, rebar3 3.27.0, Python 3.11+ and the OpenSSH client tools, then run:
 
 ```sh
 make check
 ```
 
 This runs the formatter check, type check, and tests for all six packages,
-including the IRC command-line loopback test.
+including the three IRC programmes together and an OpenSSH file transfer.
+Use `make package` to build and inspect the six local Hex archives without publishing.
 Individual checks are available as `make lint`, `make typecheck`, and `make test`.
-The IRC CLI test uses Linux process cleanup. On other systems, run the individual
+The CLI loopback tests target Linux. On other systems, run the individual
 package checks instead. SQL cancellation tests need at least two dirty I/O
 schedulers, as provided by OTP's default configuration.
 Dependencies are downloaded by Gleam. Some Erlang dependencies require a C

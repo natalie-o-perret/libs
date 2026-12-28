@@ -36,3 +36,7 @@ jobs:
       - run: gleam test
       - if: matrix.package == 'gleam-protocols/irc'
         run: python3 test/cli_loopback.py
+      - if: matrix.package == 'gleam-protocols/sftp'
+        run: python3 test/openssh_loopback.py
+      - run: gleam export hex-tarball
+      - run: python3 "$GITHUB_WORKSPACE/scripts/check_archive.py"

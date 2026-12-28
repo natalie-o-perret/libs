@@ -1,8 +1,10 @@
 # gleam_torrent
 
 BitTorrent primitives and metadata CLI for Erlang, ported from the upstream
-`torrent` module. The actual Go CLI has only `info`. Neither upstream nor this
-port contains a full torrent download scheduler, seeder, magnet resolver or DHT.
+`torrent` module at [the original protocols snapshot](../../README.md#source-snapshots).
+The Gleam CLI supports `info`. The [Go CLI](https://github.com/natalie-o-perret/go-libs/tree/main/protocols/torrent/cmd/gotorrent)
+has since added `download`. This port lacks whole-file downloads, a seeder,
+magnet resolution and DHT.
 
 ## Parity
 
@@ -14,7 +16,7 @@ port contains a full torrent download scheduler, seeder, magnet resolver or DHT.
 | `peer` | `gleam_torrent/peer`, `client` | Handshake codec and real TCP handshake, keepalive, all nine BEP 3 messages, request/have/piece typed payloads, bounded frame reads, exact hash/id checks. Rejects unknown ids and bad payload sizes rather than returning raw opaque ids. No extension protocol |
 | `piece` | `gleam_torrent/piece` | Sequential block requests, aligned out-of-order block storage, completion and SHA-1 verification. Duplicate blocks do not inflate completion. Conflicting duplicates and malformed blocks are rejected. Data is returned only after verification. Unlike upstream, arbitrary overlapping or partial-block writes are not accepted |
 | `tracker` | `gleam_torrent/tracker` | HTTP(S) announce with binary percent-encoded identifiers, existing non-protocol query fields, events, compact/noncompact peers and response fields. Validated TLS, bounded HTTP response and finite timeouts. Redirects, automatic retries and non-200 responses are rejected. No UDP tracker or ipv6 compact extension, also absent upstream |
-| `cmd/gotorrent` | `gleam_torrent` | Actual `info <file>` CLI, nonzero exit for bad usage/read/decode. Metadata output matches Go's headers, optional fields, single/multi-file distinction and tracker indentation. Usage/error wording differs |
+| `cmd/gotorrent` | `gleam_torrent` | `info <file>` CLI, nonzero exit for bad usage/read/decode. Metadata output matches Go's headers, optional fields, single/multi-file distinction and tracker indentation. Usage/error wording differs |
 
 The client module is a peer connection primitive, not a whole-file downloader.
 File paths from metadata are checked but no torrent contents are written to disk.

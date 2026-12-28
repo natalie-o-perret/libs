@@ -24,12 +24,7 @@ pub fn serve(
   password: Credential,
 ) -> Result(Nil, String) {
   let output = {
-    use identity <- result.try(login(
-      downstream,
-      password,
-      Login(False, "", "", "", False),
-      0,
-    ))
+    use identity <- result.try(authenticate(downstream, password))
     use _ <- result.try(client.register(
       upstream,
       identity.0,
@@ -52,12 +47,7 @@ pub fn connect_and_serve(
   tls: Bool,
 ) -> Result(Nil, String) {
   let output = {
-    use identity <- result.try(login(
-      downstream,
-      password,
-      Login(False, "", "", "", False),
-      0,
-    ))
+    use identity <- result.try(authenticate(downstream, password))
     use upstream <- result.try(transport.connect(host, port, tls))
     let output = {
       use _ <- result.try(client.register(
@@ -73,6 +63,15 @@ pub fn connect_and_serve(
   }
   transport.close(downstream)
   output
+}
+
+/// Read a bounded PASS, NICK and USER handshake on a trusted local connection.
+/// Callers keep ownership of the socket and must close failed connections.
+pub fn authenticate(
+  socket: Socket,
+  password: Credential,
+) -> Result(#(String, String, String), String) {
+  login(socket, password, Login(False, "", "", "", False), 0)
 }
 
 fn login(

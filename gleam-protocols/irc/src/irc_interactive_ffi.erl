@@ -3,6 +3,7 @@
 
 interactive(Socket) ->
     Owner = self(), {Reader, Monitor} = spawn_monitor(fun() -> read(Owner) end),
+    erlang:send_after(60000, Owner, keepalive),
     try active(Socket), loop(Socket, Reader, Monitor)
     catch _:_ -> {error, <<"interactive connection failed">>}
     after exit(Reader, shutdown) end.
@@ -46,5 +47,9 @@ loop(Socket = {_, S}, Reader, Monitor) ->
         {Kind, S} when Kind =:= tcp_closed; Kind =:= ssl_closed -> {ok, nil};
         {Kind, S, _} when Kind =:= tcp_error; Kind =:= ssl_error -> {error, <<"connection failed">>};
         input_eof -> {ok, nil};
-        {'DOWN', Monitor, process, Reader, _} -> {ok, nil}
+        {'DOWN', Monitor, process, Reader, _} -> {ok, nil};
+        keepalive ->
+            {ok, nil} = irc_transport_ffi:send(Socket, <<"PING ircx\r\n">>),
+            erlang:send_after(60000, self(), keepalive),
+            loop(Socket, Reader, Monitor)
     end.

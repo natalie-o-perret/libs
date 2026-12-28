@@ -1999,7 +1999,7 @@ fn toggle(items: List(a), item: a, adding: Bool) -> List(a) {
   }
 }
 
-fn valid_nick(nick: String) -> Bool {
+pub fn valid_nick(nick: String) -> Bool {
   nick != ""
   && string.length(nick) <= 30
   && list.all(string.to_graphemes(nick), fn(c) {
