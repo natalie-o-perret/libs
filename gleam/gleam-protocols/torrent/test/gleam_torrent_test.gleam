@@ -52,6 +52,44 @@ fn gleam_list_errors(inputs: List(String)) {
   }
 }
 
+pub fn canonical_decimal_limits_test() {
+  bencode.decode(<<"i-9223372036854775808e":utf8>>)
+  |> should.equal(Ok(Integer(-9_223_372_036_854_775_808)))
+  bencode.decode(<<"i9223372036854775807e":utf8>>)
+  |> should.equal(Ok(Integer(9_223_372_036_854_775_807)))
+  bencode.decode(<<"li0e0:e":utf8>>)
+  |> should.equal(Ok(Items([Integer(0), Bytes(<<>>)])))
+  gleam_list_errors([
+    "i-9223372036854775809e",
+    "i-01e",
+    "i1xe",
+    "i-e",
+    "ie",
+    "1a:a",
+    "d:i1ee",
+  ])
+  bencode.decode(<<105, 255, 101>>) |> should.be_error
+}
+
+pub fn bitfield_size_and_padding_test() {
+  bitfield.new(0) |> should.equal(Ok(<<>>))
+  bitfield.new(9) |> should.equal(Ok(<<0, 0>>))
+  bitfield.new(-1) |> should.be_error
+  bitfield.new(134_217_729) |> should.be_error
+  bitfield.validate(<<>>, 0) |> should.equal(Ok(Nil))
+  bitfield.validate(<<>>, -1) |> should.be_error
+  bitfield.validate(<<>>, 134_217_728)
+  |> should.equal(Error("wrong bitfield length"))
+  bitfield.validate(<<>>, 134_217_729)
+  |> should.equal(Error("invalid bitfield size"))
+  bitfield.validate(<<255>>, 8) |> should.equal(Ok(Nil))
+  bitfield.validate(<<254>>, 7) |> should.equal(Ok(Nil))
+  bitfield.validate(<<255>>, 7) |> should.be_error
+  bitfield.validate(<<255, 128>>, 9) |> should.equal(Ok(Nil))
+  bitfield.validate(<<255, 129>>, 9) |> should.be_error
+  bitfield.validate(<<255, 0>>, 8) |> should.be_error
+}
+
 pub fn peer_test() {
   let hash = piece.sha1(<<"test":utf8>>)
   let assert Ok(handshake) = peer.handshake(hash, hash)

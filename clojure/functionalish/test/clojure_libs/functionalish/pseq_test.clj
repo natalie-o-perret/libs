@@ -87,6 +87,13 @@
   (is (= (group-by #(mod % 10) (range 1000))
          (p/group-by #(mod % 10) (range 1000) {:workers 4}))))
 
+(deftest untokened-chunks-preserve-bindings-and-reducible-input
+  (let [source (eduction (map inc) [1 2 3])]
+    (binding [*print-length* 17]
+      (is (= [[2 17] [3 17] [4 17]]
+             (p/map #(vector % *print-length*) source {:workers 2}))))
+    (is (= [nil false :end] (p/map identity [nil false :end] {:workers 1})))))
+
 (deftest worker-errors-cancel-other-workers
   (let [started (CountDownLatch. 1)
         interrupted (CountDownLatch. 1)

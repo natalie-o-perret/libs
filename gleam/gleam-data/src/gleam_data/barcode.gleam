@@ -3,6 +3,7 @@
 //// Translated and modified for Gleam. See NOTICE
 //// for the applicable MIT and Apache-2.0 licences and retained attribution.
 
+import gleam/bit_array
 import gleam/int
 import gleam/list
 import gleam/result
@@ -160,7 +161,7 @@ pub fn encode(text: String, format: Format) -> Result(Symbol, String) {
         |> result.map_error(fn(_) { "QR payload is empty or too large" }),
       )
       let #(size, bits) = glqr.to_bits(qr)
-      Ok(Symbol(format, bit_rows(bits, size, [], [])))
+      Ok(Symbol(format, bit_rows(bits, size, size, [], [])))
     }
     Code39 -> {
       case text == "" {
@@ -225,15 +226,16 @@ pub fn encode(text: String, format: Format) -> Result(Symbol, String) {
 fn bit_rows(
   bits: BitArray,
   width: Int,
+  remaining: Int,
   row: List(Bool),
   rows: List(List(Bool)),
 ) -> List(List(Bool)) {
   case bits {
     <<bit:1, rest:bits>> -> {
       let row = [bit == 1, ..row]
-      case list.length(row) == width {
-        True -> bit_rows(rest, width, [], [list.reverse(row), ..rows])
-        False -> bit_rows(rest, width, row, rows)
+      case remaining == 1 {
+        True -> bit_rows(rest, width, width, [], [list.reverse(row), ..rows])
+        False -> bit_rows(rest, width, remaining - 1, row, rows)
       }
     }
     _ -> list.reverse(rows)
@@ -241,7 +243,14 @@ fn bit_rows(
 }
 
 fn bits(pattern: String) -> List(Bool) {
-  pattern |> string.to_graphemes |> list.map(fn(c) { c == "1" })
+  module_bits(bit_array.from_string(pattern), [])
+}
+
+fn module_bits(pattern: BitArray, acc: List(Bool)) -> List(Bool) {
+  case pattern {
+    <<c, rest:bits>> -> module_bits(rest, [c == 49, ..acc])
+    _ -> list.reverse(acc)
+  }
 }
 
 fn code_index(char: String, alphabet: String) -> Result(Int, String) {
@@ -563,14 +572,15 @@ fn code128_pattern(n: Int) -> String {
 }
 
 fn digits(text: String) -> Result(List(Int), String) {
-  text
-  |> string.to_graphemes
-  |> list.try_map(fn(c) {
-    case int.parse(c) {
-      Ok(n) if n >= 0 && n <= 9 -> Ok(n)
-      _ -> Error("expected ASCII digits")
-    }
-  })
+  ascii_digits(bit_array.from_string(text), [])
+}
+
+fn ascii_digits(text: BitArray, acc: List(Int)) -> Result(List(Int), String) {
+  case text {
+    <<>> -> Ok(list.reverse(acc))
+    <<c, rest:bits>> if c >= 48 && c <= 57 -> ascii_digits(rest, [c - 48, ..acc])
+    _ -> Error("expected ASCII digits")
+  }
 }
 
 fn checksum(digits: List(Int)) -> Int {
@@ -606,34 +616,32 @@ fn at(items: List(a), index: Int) -> a {
   item
 }
 
-fn left(digit: Int) -> String {
+// EAN L and R modules are complements. Keep the two forms together so
+// encoding and decoding use the same patterns without rebuilding strings.
+fn ean_patterns(digit: Int) -> #(String, String) {
   at(
     [
-      "0001101",
-      "0011001",
-      "0010011",
-      "0111101",
-      "0100011",
-      "0110001",
-      "0101111",
-      "0111011",
-      "0110111",
-      "0001011",
+      #("0001101", "1110010"),
+      #("0011001", "1100110"),
+      #("0010011", "1101100"),
+      #("0111101", "1000010"),
+      #("0100011", "1011100"),
+      #("0110001", "1001110"),
+      #("0101111", "1010000"),
+      #("0111011", "1000100"),
+      #("0110111", "1001000"),
+      #("0001011", "1110100"),
     ],
     digit,
   )
 }
 
-fn invert(pattern: String) -> String {
-  pattern
-  |> string.to_graphemes
-  |> list.map(fn(c) {
-    case c {
-      "0" -> "1"
-      _ -> "0"
-    }
-  })
-  |> string.concat
+fn left(digit: Int) -> String {
+  ean_patterns(digit).0
+}
+
+fn right(digit: Int) -> String {
+  ean_patterns(digit).1
 }
 
 fn parity(digit: Int) -> String {
@@ -662,7 +670,7 @@ fn ean(digits: List(Int)) -> String {
         |> list.map(fn(pair) {
           case pair.1 {
             "L" -> left(pair.0)
-            _ -> left(pair.0) |> invert |> string.reverse
+            _ -> right(pair.0) |> string.reverse
           }
         })
         |> string.concat
@@ -676,7 +684,7 @@ fn ean(digits: List(Int)) -> String {
   "101"
   <> front
   <> "01010"
-  <> { back |> list.map(fn(n) { invert(left(n)) }) |> string.concat }
+  <> { back |> list.map(right) |> string.concat }
   <> "101"
 }
 
@@ -885,9 +893,9 @@ fn decode_chunks(
           case front {
             True -> [
               #(left(n), #(n, "L")),
-              #(left(n) |> invert |> string.reverse, #(n, "G")),
+              #(right(n) |> string.reverse, #(n, "G")),
             ]
-            False -> [#(invert(left(n)), #(n, "R"))]
+            False -> [#(right(n), #(n, "R"))]
           }
         })
       use decoded <- result.try(

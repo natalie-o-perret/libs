@@ -415,7 +415,7 @@ func decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
 		return nil
 	}
 
-	if hasBodyFields(t) && isBodyMethod(r.Method) {
+	if isBodyMethod(r.Method) && hasBodyFields(t) {
 		if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
 			return errors.New("request body is required")
 		}
@@ -442,6 +442,7 @@ func decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
 		}
 	}
 
+	var query map[string][]string
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		if !f.IsExported() {
@@ -458,7 +459,10 @@ func decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
 				return fmt.Errorf("path param %q: %w", paramName, err)
 			}
 		case "query":
-			values, present := r.URL.Query()[paramName]
+			if query == nil {
+				query = r.URL.Query()
+			}
+			values, present := query[paramName]
 			if !present {
 				if f.Tag.Get("required") == "true" {
 					return fmt.Errorf("query param %q is required", paramName)

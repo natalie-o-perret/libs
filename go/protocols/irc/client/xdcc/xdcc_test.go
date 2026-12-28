@@ -68,3 +68,17 @@ func TestFormatPackSize(t *testing.T) {
 		}
 	}
 }
+
+func TestParseListNoticeSpacing(t *testing.T) {
+	for _, line := range []string{"#42  13x  [1.5M]  a  file", "offered: #42 13x [1.5M] a  file", "#42\t13x\t[1.5M]\ta  file"} {
+		p := xdcc.ParseListNotice(line)
+		if p == nil || p.Number != 42 || p.Gets != 13 || p.Size != 1572864 || p.Filename != "a  file" {
+			t.Errorf("%q => %+v", line, p)
+		}
+	}
+	for _, line := range []string{"#-1 13x [1M] data", "#1 +2x [1M] data", "#1 2x [] data", "#1 2x [1M]data"} {
+		if xdcc.ParseListNotice(line) != nil {
+			t.Errorf("accepted %q", line)
+		}
+	}
+}

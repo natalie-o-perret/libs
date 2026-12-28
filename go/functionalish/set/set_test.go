@@ -278,3 +278,23 @@ func TestChain(t *testing.T) {
 		}
 	}
 }
+
+func TestIntersectAsymmetric(t *testing.T) {
+	small, large := set.Of(0, 4), set.Of(1, 2, 3, 4, 5)
+	containsAll(t, large.Intersect(small), 4)
+	containsAll(t, small.Intersect(large), 4)
+	containsAll(t, large.Intersect(set.Of(-1)).Add(7), 7)
+	containsAll(t, large, 1, 2, 3, 4, 5)
+	containsAll(t, small, 0, 4)
+}
+
+func TestIntersectBeyondInitialCapacity(t *testing.T) {
+	a, b := make([]int, 2048), make([]int, 2048)
+	for i := range a {
+		a[i] = i
+		b[i] = i + len(a) - 1
+	}
+	x, y := set.FromSlice(a), set.FromSlice(b)
+	containsAll(t, x.Intersect(y), len(a)-1)
+	containsAll(t, x.Intersect(x), a...)
+}

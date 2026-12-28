@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { OK, DIMENSIONS, IMAGE, CONTENTS, UNSUPPORTED, NOT_FOUND, NATIVE, NUL_PAYLOAD };
+enum { OK, DIMENSIONS, IMAGE, CONTENTS, UNSUPPORTED, NOT_FOUND, NATIVE, NUL_PAYLOAD, NEED_BUFFER };
 
 static int pixel_count(int64_t width, int64_t height, size_t *count)
 {
@@ -104,10 +104,17 @@ int32_t blood_barcode_encode(const uint8_t *input, size_t input_len, int32_t for
     int rw = sw * scale, rh = matrix ? sh * scale : h;
     int left = (w - rw) / 2, top = (h - rh) / 2;
     memset(pixels, 255, pixels_len);
+    int previous = -1;
     for (int y = 0; y < rh; ++y) {
         int sy = matrix ? y / scale : (int)((int64_t)y * sh / rh);
+        uint8_t *row = pixels + (size_t)(top + y) * w + left;
+        if (sy == previous) {
+            memcpy(row, row - w, (size_t)rw);
+            continue;
+        }
         for (int x = 0; x < rw; ++x)
-            pixels[(size_t)(top + y) * w + left + x] = source[(size_t)sy * sw + x / scale];
+            row[x] = source[(size_t)sy * sw + x / scale];
+        previous = sy;
     }
     status = OK;
 done:
@@ -118,9 +125,10 @@ done:
     return status;
 }
 
-int32_t blood_barcode_decode(const uint8_t *pixels, size_t pixels_len,
+static int32_t decode(const uint8_t *pixels, size_t pixels_len,
     int64_t width, int64_t height, uint8_t *text, size_t text_len,
-    uint8_t *bytes, size_t bytes_len, int32_t *metadata, size_t metadata_len)
+    uint8_t *bytes, size_t bytes_len, int32_t *metadata, size_t metadata_len,
+    int capacity_mode)
 {
     size_t count;
     int status = NATIVE;
@@ -184,14 +192,20 @@ int32_t blood_barcode_decode(const uint8_t *pixels, size_t pixels_len,
             metadata[0] = format;
             metadata[1] = (int32_t)len;
             metadata[2] = raw_len;
-            if (text_len != 0 || bytes_len != 0) {
-                if (text_len != len || bytes_len != (size_t)raw_len) {
-                    status = IMAGE;
+            if (capacity_mode) {
+                if (text_len < len || bytes_len < (size_t)raw_len) {
+                    status = NEED_BUFFER;
                     goto done;
                 }
-                if (len) memcpy(text, native_text + skip, len);
-                if (raw_len) memcpy(bytes, native_bytes + skip, (size_t)raw_len);
+            } else if (text_len == 0 && bytes_len == 0) {
+                status = OK;
+                goto done;
+            } else if (text_len != len || bytes_len != (size_t)raw_len) {
+                status = IMAGE;
+                goto done;
             }
+            if (len) memcpy(text, native_text + skip, len);
+            if (raw_len) memcpy(bytes, native_bytes + skip, (size_t)raw_len);
             status = OK;
             goto done;
         }
@@ -206,4 +220,22 @@ done:
     if (options) ZXing_ReaderOptions_delete(options);
     if (image) ZXing_ImageView_delete(image);
     return status;
+}
+
+/* Original API: size query or two exactly sized buffers. */
+int32_t blood_barcode_decode(const uint8_t *pixels, size_t pixels_len,
+    int64_t width, int64_t height, uint8_t *text, size_t text_len,
+    uint8_t *bytes, size_t bytes_len, int32_t *metadata, size_t metadata_len)
+{
+    return decode(pixels, pixels_len, width, height, text, text_len, bytes, bytes_len,
+        metadata, metadata_len, 0);
+}
+
+/* On NEED_BUFFER only metadata is written. Both outputs are all-or-nothing. */
+int32_t blood_barcode_decode_into(const uint8_t *pixels, size_t pixels_len,
+    int64_t width, int64_t height, uint8_t *text, size_t text_len,
+    uint8_t *bytes, size_t bytes_len, int32_t *metadata, size_t metadata_len)
+{
+    return decode(pixels, pixels_len, width, height, text, text_len, bytes, bytes_len,
+        metadata, metadata_len, 1);
 }

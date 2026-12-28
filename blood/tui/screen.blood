@@ -19,16 +19,23 @@ pub fn Frame.rows(frame: Frame) -> Vec<str> { frame.rows.clone() }
 pub fn Frame.cursor(frame: Frame) -> Cursor { frame.cursor }
 
 pub fn frame(size: Size, lines: Vec<str>, cursor: Cursor) -> Frame fails { Error } {
-    let styled: Vec<Vec<tui.style.Span>> = []
-    for line in lines { styled.push([tui.style.span(line, tui.style.Config {})]) }
-    styled_frame(size, styled, cursor)?
+    validate(size, cursor)?
+    let rows: Vec<str> = []
+    for i in 0..size.height {
+        rows.push(if i < lines.len() { tui.text.clip(lines[i], size.width) } else { "" })
+    }
+    Frame { size, rows, cursor }
 }
 
-pub fn styled_frame(size: Size, lines: Vec<Vec<tui.style.Span>>, cursor: Cursor) -> Frame fails { Error } {
+priv fn validate(size: Size, cursor: Cursor) fails { Error } {
     if size.width == 0 || size.width > 512 || size.height == 0 || size.height > 256 { fail Error.InvalidSize }
     if cursor is .At { x, y } {
         if x >= size.width || y >= size.height { fail Error.InvalidCursor }
     }
+}
+
+pub fn styled_frame(size: Size, lines: Vec<Vec<tui.style.Span>>, cursor: Cursor) -> Frame fails { Error } {
+    validate(size, cursor)?
     let rows: Vec<str> = []
     for i in 0..size.height {
         rows.push(if i < lines.len() { tui.style.line(lines[i], size.width) } else { "" })

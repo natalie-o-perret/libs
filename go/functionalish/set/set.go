@@ -85,9 +85,18 @@ func (s Set[T]) Union(other Set[T]) Set[T] {
 
 // Intersect returns a new Set containing elements present in both s and other (s ∩ other).
 func (s Set[T]) Intersect(other Set[T]) Set[T] {
-	m := make(map[T]struct{})
+	// Only the smaller set needs scanning. Cap the initial allocation
+	// because even very large sets can share just a few elements.
+	const maxHint = 1024
+	if len(s.m) > len(other.m) {
+		s, other = other, s
+	}
+	var m map[T]struct{}
 	for v := range s.m {
 		if _, ok := other.m[v]; ok {
+			if m == nil {
+				m = make(map[T]struct{}, min(len(s.m), maxHint))
+			}
 			m[v] = struct{}{}
 		}
 	}

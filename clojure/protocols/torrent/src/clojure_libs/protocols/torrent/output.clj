@@ -26,8 +26,8 @@
     (when-let [part (first parts)] (recur (.resolve current ^Path part) (next parts))))
   p)
 
-(defn- private-attributes [^Path parent permissions]
-  (if (.supportsFileAttributeView (Files/getFileStore parent) "posix")
+(defn- private-attributes [posix? permissions]
+  (if posix?
     (into-array FileAttribute [(PosixFilePermissions/asFileAttribute
                                 (PosixFilePermissions/fromString permissions))])
     (make-array FileAttribute 0)))
@@ -57,13 +57,15 @@
 
 (defn- create-store [meta ^Path temporary {:keys [state owner] :as staging}]
   (let [multi? (contains? (:info meta) :files)
-        parent (.getParent temporary)
+        posix? (.supportsFileAttributeView (Files/getFileStore (.getParent temporary)) "posix")
+        dir-attrs (when multi? (private-attributes posix? "rwx------"))
+        file-attrs (private-attributes posix? "rw-------")
         entries (if multi? (:files (:info meta)) [{:path [] :length (:length (:info meta))}])]
     (locking staging
       (when-not (= :new @state) (b/fail "Torrent output was cancelled during staging"))
       (if multi?
-        (Files/createDirectory temporary (private-attributes parent "rwx------"))
-        (Files/createFile temporary (private-attributes parent "rw-------")))
+        (Files/createDirectory temporary dir-attrs)
+        (Files/createFile temporary file-attrs))
       (vreset! owner (attributes temporary))
       (vreset! state :active))
     {:root-key (.fileKey ^BasicFileAttributes @owner) :multi? multi?
@@ -74,9 +76,9 @@
                       (when-not (= :active @state) (b/fail "Torrent output was cancelled during staging"))
                       (let [p (reduce (fn [^Path p part] (.resolve p ^String part)) temporary (:path entry))]
                         (when multi?
-                          (Files/createDirectories (.getParent p) (private-attributes parent "rwx------"))
+                          (Files/createDirectories (.getParent p) dir-attrs)
                           (safe-parents! (.getParent p))
-                          (Files/createFile p (private-attributes parent "rw-------")))
+                          (Files/createFile p file-attrs))
                         {:path p :start offset :end (+ offset (:length entry))
                          :key (.fileKey (attributes p))}))]
            (recur (conj files file) (+ offset (:length entry)) (next entries)))

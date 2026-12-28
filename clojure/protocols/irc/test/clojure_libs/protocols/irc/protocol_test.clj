@@ -13,6 +13,13 @@
            [java.time Instant]
            [java.util Locale]))
 
+(deftest reservation-lookup-keeps-rfc-case-mapping
+  (let [state (router/initial-state {:clients {1 {} 2 {:nick "Desk[1]\\a^"} 3 {:nick "Phone"}}})]
+    (is (= 2 (router/nick-id state "dEsk{1}|A~")))
+    (is (= 3 (router/nick-id state "pHoNe")))
+    (is (nil? (router/nick-id state "unused")))
+    (is (= "Éirc" (message/casefold "ÉIRC")))))
+
 (deftest device-and-channel-byte-limits
   (let [device (str "device-" (apply str (repeat 32 "a")))
         channel (str "#x" (apply str (repeat 31 "é")))]

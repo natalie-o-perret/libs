@@ -8,19 +8,30 @@ import (
 	"strings"
 )
 
-var (
-	uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	hexPattern  = regexp.MustCompile(`(?i)^[0-9a-f]{16,}$`)
-)
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func hexIdentifier(s string) bool {
+	if len(s) < 16 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 func (a *identifierAnonymizer) string(value string, force bool) (string, error) {
 	if value == "" {
 		return value, nil
 	}
 	switch {
-	case uuidPattern.MatchString(value):
+	case len(value) == 36 && uuidPattern.MatchString(value):
 		return a.mapped("string:"+value, func() (string, error) { return a.randomUUID(value) })
-	case hexPattern.MatchString(value):
+	case hexIdentifier(value):
 		return a.mapped("string:"+value, func() (string, error) { return a.randomHex(value) })
 	case force:
 		return a.mapped("string:"+value, func() (string, error) { return a.randomLike(value) })
@@ -59,12 +70,13 @@ func (a *identifierAnonymizer) randomUUID(original string) (string, error) {
 func (a *identifierAnonymizer) randomHex(original string) (string, error) {
 	result := make([]byte, len(original))
 	const digits = "0123456789abcdef"
-	for i := range result {
-		index, err := a.randomIndex(len(digits))
-		if err != nil {
-			return "", fmt.Errorf("anonymize: generate hexadecimal value: %w", err)
-		}
-		result[i] = digits[index]
+	// Sixteen divides 256, so every low nibble is uniform. Read all
+	// the bytes together and reuse the buffer for the encoded result.
+	if _, err := io.ReadFull(a.random, result); err != nil {
+		return "", fmt.Errorf("anonymize: generate hexadecimal value: %w", err)
+	}
+	for i, value := range result {
+		result[i] = digits[value&0x0f]
 		if original[i] >= 'A' && original[i] <= 'F' && result[i] >= 'a' {
 			result[i] -= 'a' - 'A'
 		}

@@ -87,6 +87,27 @@ pub fn parser_test() {
   gleam_irc.casefold("[HELLO]^") |> should.equal("{hello}~")
 }
 
+pub fn wire_delimiters_test() {
+  let assert Ok(message) = gleam_irc.parse(":é!u@host PRIVMSG #é :Hi! @🙂")
+  message.params |> should.equal(["#é", "Hi! @🙂"])
+  gleam_irc.parse("PING \u{301}token")
+  |> should.equal(Ok(gleam_irc.message("PING", ["\u{301}token"])))
+  list.each(["\r", "\n", "\u{0}"], fn(control) {
+    gleam_irc.parse("PRIVMSG #é :a" <> control <> "b") |> should.be_error
+    gleam_irc.ctcp("PING", "a" <> control <> "b") |> should.be_error
+  })
+}
+
+pub fn command_bytes_test() {
+  gleam_irc.casefold("É[\\]^HELLO") |> should.equal("é{|}~hello")
+  gleam_irc.parse("pInG") |> should.equal(Ok(gleam_irc.message("PING", [])))
+  gleam_irc.parse("001") |> should.equal(Ok(gleam_irc.message("001", [])))
+  list.each(["12", "0000", "é", "A1B", "A.B", "@", "A["], fn(c) {
+    gleam_irc.parse(c) |> should.be_error
+    gleam_irc.format(gleam_irc.message(c, [])) |> should.be_error
+  })
+}
+
 fn string_repeat(text: String, n: Int) -> String {
   list.repeat(text, n) |> gleam_string_concat
 }
@@ -144,6 +165,35 @@ pub fn history_test() {
     history.select(store, "#TEST", history.Latest, 1)
   complete |> should.be_false
   list.map(entries, fn(e) { e.id }) |> should.equal(["3"])
+}
+
+pub fn latest_channel_page_test() {
+  let assert Ok(store) = history.new(8)
+  let m = gleam_irc.message("PRIVMSG", ["#[x]", "hello"])
+  let first = history.Entry(2, "2", "#[X]", m)
+  let last = history.Entry(4, "4", "#{x}", m)
+  let store =
+    store
+    |> history.append(history.Entry(1, "1", "#other", m))
+    |> history.append(first)
+    |> history.append(history.Entry(3, "3", "#other", m))
+    |> history.append(last)
+    |> history.append(history.Entry(5, "5", "#other", m))
+  history.select(store, "#{X}", history.Latest, 2)
+  |> should.equal(Ok(#([first, last], True)))
+  history.select(store, "#[x]", history.Latest, 1)
+  |> should.equal(Ok(#([last], False)))
+  history.select(store, "#missing", history.Latest, 1)
+  |> should.equal(Ok(#([], True)))
+}
+
+pub fn nick_alphabet_test() {
+  server.valid_nick("AZ[\\]^`_az{|}0-9") |> should.be_true
+  server.valid_nick(string.repeat("a", 30)) |> should.be_true
+  server.valid_nick(string.repeat("a", 31)) |> should.be_false
+  list.each(["", "0nick", "-a", "@", "a:", "a~", "é", "aé", "a.b"], fn(n) {
+    server.valid_nick(n) |> should.be_false
+  })
 }
 
 pub fn history_equal_timestamp_test() {

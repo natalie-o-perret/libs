@@ -62,8 +62,10 @@ provide { data.barcode.ZXing } {
   contents. Odd-length ITF and incorrect EAN/UPC lengths are rejected explicitly.
 - A blank image returns `Error.NotFound`. Invalid sizes, pixels, contents and
   unsupported writes have separate errors. Native failures return `NativeError`.
-- Every native resource is freed within its C call. A sizing pass precedes the
-  copy pass. Neither native handles nor unsafe pointers cross the Blood API.
+- Every native resource is freed within its C call. Encode retries if the symbol
+  needs a larger image. Decode first provides 256 bytes each for text and payload,
+  then retries with exact lengths if either buffer is too small. Neither native
+  handles nor unsafe pointers cross the Blood API.
 
 ## Differences from the Go wrapper
 

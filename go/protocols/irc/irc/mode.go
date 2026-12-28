@@ -30,6 +30,9 @@ func ParseModeString(modes string, args []string) []ModeChange {
 		case '-':
 			add = false
 		default:
+			if changes == nil {
+				changes = make([]ModeChange, 0, min(len(modes), 16))
+			}
 			mc := ModeChange{Add: add, Mode: ch}
 			if argIdx < len(args) && modeNeedsArg(ch, add) {
 				mc.Arg = args[argIdx]

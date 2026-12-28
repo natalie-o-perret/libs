@@ -61,9 +61,10 @@ func (m *MemoryStore) Unread(d Device, target string, limit int) ([]*Entry, int6
 	if last <= cursors[target] || limit <= 0 {
 		return nil, 0, nil
 	}
-	entries := m.buf(k).Slice()
-	n := min(int64(len(entries)), int64(limit), last-cursors[target])
-	return entries[int64(len(entries))-n:], last, nil
+	// The ring handles retention and wraparound. Copy only the suffix
+	// requested by this device, even when the backlog is much longer.
+	n := min(int64(limit), last-cursors[target])
+	return m.buf(k).Last(int(n)), last, nil
 }
 
 func (m *MemoryStore) Advance(d Device, target string, id int64) error {

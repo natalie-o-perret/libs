@@ -3,7 +3,11 @@
 (defn sorted-keys
   "Map keys in deterministic lexical order. String keys match decoded codecs."
   [value]
-  (sort-by (juxt str #(str (class %)) pr-str) (keys value)))
+  (let [ks (keys value)]
+    ;; Distinct string keys never need the type and printed-value tie breakers.
+    (if (every? string? ks)
+      (sort ks)
+      (sort-by (juxt str #(str (class %)) pr-str) ks))))
 
 (defn walk
   "Visit (path, value) in pre-order, descending into maps and vectors only.

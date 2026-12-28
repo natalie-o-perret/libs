@@ -39,6 +39,8 @@ pub extern service ZXing {
         mut pixels: [u8], mut dimensions: [i32]) -> i32 = "blood_barcode_encode"
     fn decode(pixels: [u8], width: i64, height: i64,
         mut text: [u8], mut bytes: [u8], mut metadata: [i32]) -> i32 = "blood_barcode_decode"
+    fn decode_into(pixels: [u8], width: i64, height: i64,
+        mut text: [u8], mut bytes: [u8], mut metadata: [i32]) -> i32 = "blood_barcode_decode_into"
 }
 
 priv fn pixel_count(width: i64, height: i64) -> u64 fails { Error } {
@@ -82,20 +84,26 @@ priv fn from_id(id: i32) -> Format fails { Error } {
 
 /// Dimensions are minimum sizes. Small requests grow to fit the symbol.
 pub fn encode(contents: str, format: Format, width: i64, height: i64) -> Image needs { ZXing } fails { Error } {
-    pixel_count(width, height)?
+    let count = pixel_count(width, height)?
     if format is .Aztec | .RSS14 { fail Error.UnsupportedFormat }
     if contents.is_empty() || contents.len() > 65536 { fail Error.InvalidContents }
     if format is .ITF && contents.len() % 2 != 0 { fail Error.InvalidContents }
     let input = std.bytes.of_str(contents)
     let dimensions: Vec<i32> = [0, 0]
-    let pixels: Vec<u8> = []
-    status(ZXing.encode(input, format_id(format), width, height,
-        mut pixels.view_of_mut(), mut dimensions.view_of_mut()))?
+    let pixels = Vec.filled<u8>(count, 255)
+    let code = ZXing.encode(input, format_id(format), width, height,
+        mut pixels.view_of_mut(), mut dimensions.view_of_mut())
+    // An undersized frame is left untouched, with the required dimensions set.
+    if code != 2 || dimensions[0] <= 0 || dimensions[1] <= 0 { status(code)? }
     let out_width = dimensions[0].to_i64()
     let out_height = dimensions[1].to_i64()
-    pixels.resize_u8(pixel_count(out_width, out_height)?, 255)
-    status(ZXing.encode(input, format_id(format), width, height,
-        mut pixels.view_of_mut(), mut dimensions.view_of_mut()))?
+    let required = pixel_count(out_width, out_height)?
+    if code == 2 {
+        if required <= count { fail Error.InvalidImage }
+        pixels.resize_u8(required, 255)
+        status(ZXing.encode(input, format_id(format), width, height,
+            mut pixels.view_of_mut(), mut dimensions.view_of_mut()))?
+    }
     Image { width: out_width, height: out_height, pixels: move pixels }
 }
 
@@ -103,18 +111,26 @@ pub fn encode(contents: str, format: Format, width: i64, height: i64) -> Image n
 pub fn decode(image: Image) -> Decoded needs { ZXing } fails { Error } {
     if image.pixels.len() != pixel_count(image.width, image.height)? { fail Error.InvalidImage }
     let metadata: Vec<i32> = [0, 0, 0]
-    let text: Vec<u8> = []
-    let bytes: Vec<u8> = []
-    status(ZXing.decode(image.pixels, image.width, image.height,
-        mut text.view_of_mut(), mut bytes.view_of_mut(), mut metadata.view_of_mut()))?
+    let text = Vec.filled<u8>(256, 0)
+    let bytes = Vec.filled<u8>(256, 0)
+    let code = ZXing.decode_into(image.pixels, image.width, image.height,
+        mut text.view_of_mut(), mut bytes.view_of_mut(), mut metadata.view_of_mut())
+    if code != 8 { status(code)? }
     if metadata[1] < 0 || metadata[1] > 262144 || metadata[2] < 0 || metadata[2] > 65536 {
         fail Error.NativeError
     }
     let format = from_id(metadata[0])?
-    text.resize_u8(metadata[1].to_u64(), 0)
-    bytes.resize_u8(metadata[2].to_u64(), 0)
-    status(ZXing.decode(image.pixels, image.width, image.height,
-        mut text.view_of_mut(), mut bytes.view_of_mut(), mut metadata.view_of_mut()))?
+    let text_len = metadata[1].to_u64()
+    let bytes_len = metadata[2].to_u64()
+    if code == 8 {
+        text.resize_u8(text_len, 0)
+        bytes.resize_u8(bytes_len, 0)
+        status(ZXing.decode(image.pixels, image.width, image.height,
+            mut text.view_of_mut(), mut bytes.view_of_mut(), mut metadata.view_of_mut()))?
+    } else {
+        text.truncate(text_len)
+        bytes.truncate(bytes_len)
+    }
     let decoded_text = try { text.to_str()? } catch {
         std.Malformed { .. } => fail Error.NativeError,
     }

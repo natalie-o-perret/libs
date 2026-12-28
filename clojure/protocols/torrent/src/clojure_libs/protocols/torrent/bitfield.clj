@@ -1,6 +1,7 @@
 (ns clojure-libs.protocols.torrent.bitfield
   (:refer-clojure :exclude [count])
-  (:require [clojure-libs.protocols.torrent.bencode :as b]))
+  (:require [clojure-libs.protocols.torrent.bencode :as b])
+  (:import [java.nio ByteBuffer]))
 
 (defn create [n]
   (when-not (and (integer? n) (<= 0 n (* 8 Integer/MAX_VALUE)))
@@ -17,7 +18,13 @@
       (aset-byte bits j (unchecked-byte (bit-or (aget bits j) (bit-shift-left 1 (- 7 (mod i 8)))))))))
 
 (defn count [^bytes bits]
-  (reduce + (map #(Integer/bitCount (bit-and 255 %)) bits)))
+  ;; Count whole words without allocating a sequence or copying the bitfield.
+  (let [buffer (ByteBuffer/wrap bits)]
+    (loop [total 0]
+      (cond
+        (>= (.remaining buffer) Long/BYTES) (recur (+ total (Long/bitCount (.getLong buffer))))
+        (.hasRemaining buffer) (recur (+ total (Integer/bitCount (bit-and 255 (.get buffer)))))
+        :else total))))
 
 (defn validate [^bytes bits n]
   (when-not (and (integer? n) (<= 0 n) (= (alength bits) (quot (+ n 7) 8)))

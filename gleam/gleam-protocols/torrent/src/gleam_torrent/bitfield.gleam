@@ -1,10 +1,14 @@
 import gleam/bit_array
-import gleam/list
-import gleam/result
+
+const max_pieces = 134_217_728
+
+fn padded_bits(count: Int) -> Int {
+  { count + 7 } / 8 * 8
+}
 
 pub fn new(count: Int) -> Result(BitArray, String) {
-  case count >= 0 && count <= 134_217_728 {
-    True -> Ok(bit_array.concat(list.repeat(<<0>>, { count + 7 } / 8)))
+  case count >= 0 && count <= max_pieces {
+    True -> Ok(<<0:size(padded_bits(count))>>)
     False -> Error("invalid bitfield size")
   }
 }
@@ -57,17 +61,17 @@ fn count_bits(field: BitArray, acc: Int) -> Int {
 }
 
 pub fn validate(field: BitArray, pieces: Int) -> Result(Nil, String) {
-  use expected <- result.try(new(pieces))
-  case bit_array.bit_size(expected) == bit_array.bit_size(field) {
-    False -> Error("wrong bitfield length")
-    True ->
+  let size = bit_array.bit_size(field)
+  let padding = size - pieces
+  // Only the final byte can contain padding. Never allocate a second field.
+  case pieces {
+    n if n < 0 || n > max_pieces -> Error("invalid bitfield size")
+    _ if padding < 0 || padding > 7 || size % 8 != 0 ->
+      Error("wrong bitfield length")
+    _ ->
       case field {
-        <<_:size(pieces), padding:bits>> ->
-          case count(padding) {
-            0 -> Ok(Nil)
-            _ -> Error("nonzero padding bits")
-          }
-        _ -> Error("short bitfield")
+        <<_:size(pieces), 0:size(padding)>> -> Ok(Nil)
+        _ -> Error("nonzero padding bits")
       }
   }
 }

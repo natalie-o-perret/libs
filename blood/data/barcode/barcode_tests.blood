@@ -90,6 +90,18 @@ test "small images grow and repeated calls own their output" {
     }
 }
 
+test "QR payloads below, at and above the first decode buffer size" {
+    provide { ZXing } {
+        for size in [255u64, 256, 257, 512] {
+            let input = Vec.filled<u8>(size, 'x')
+            let text = input.to_str()?
+            let got = decode(encode(text, .QRCode, 384, 384)?)?
+            assert got.text == text
+            assert got.bytes == input
+        }
+    }
+}
+
 test "unicode text and leading-zero EAN-13 use native decoding" {
     provide { ZXing } {
         let text = "hello, caf\u{e9} \u{1f642}"

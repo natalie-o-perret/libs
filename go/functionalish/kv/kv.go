@@ -155,7 +155,13 @@ func (s Seq2[K, V]) ToSeq() seq.Seq[seq.Pair[K, V]] {
 
 // ToMap materialises the Seq2 into a map. Later pairs overwrite on duplicate keys.
 func (s Seq2[K, V]) ToMap() map[K]V {
-	m := make(map[K]V)
+	return s.ToMapWithCapacity(0)
+}
+
+// ToMapWithCapacity collects the sequence using a size hint. The hint does
+// not limit the result. As with ToMap, the last value for each key wins.
+func (s Seq2[K, V]) ToMapWithCapacity(capacity int) map[K]V {
+	m := make(map[K]V, capacity)
 	for k, v := range iter.Seq2[K, V](s) {
 		m[k] = v
 	}

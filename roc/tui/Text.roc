@@ -22,9 +22,26 @@ Text :: [].{
 			if (ascii or "─│┌┐└┘├┤┬┴┼".contains(char)) char else "?"
 		},
 	)
+
+	## Stop at the visible prefix for printable ASCII. If a control byte or
+	## multibyte character occurs, use the same scalar rules as styled text.
+	clip : Str, U64 -> { text : Str, width : U64 }
+	clip = |text, limit| {
+		prefix = text.to_utf8().take_first(limit)
+		if prefix.all(|ch| ch >= 32 and ch <= 126) {
+			return { text: Str.from_utf8_lossy(prefix), width: prefix.len() }
+		}
+		visible = cells(text).take_first(limit)
+		{ text: Str.join_with(visible, ""), width: visible.len() }
+	}
 }
 
 expect Text.chars("aé🙂") == ["a", "é", "🙂"]
 expect Text.chars("") == []
 expect Str.join_with(Text.cells("é🙂e\u(0301)\u(001b)[31m\n\u(009b)"), "") == "??e??[31m??"
 expect Text.cells("┌─┬┐│├┼┤└┴┘") == ["┌", "─", "┬", "┐", "│", "├", "┼", "┤", "└", "┴", "┘"]
+
+expect Text.clip("hello", 3) == { text: "hel", width: 3 }
+expect Text.clip("ab└c", 3) == { text: "ab└", width: 3 }
+expect Text.clip("a\u(001b)z", 2) == { text: "a?", width: 2 }
+expect Text.clip("hello", 0) == { text: "", width: 0 }

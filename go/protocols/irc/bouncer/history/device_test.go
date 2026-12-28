@@ -106,3 +106,28 @@ func TestDevicePositions(t *testing.T) {
 		})
 	}
 }
+
+func TestUnreadWrappedSuffix(t *testing.T) {
+	store := history.NewMemoryStore(4)
+	d := history.Device{Network: "chat", Account: "user", ID: "tablet"}
+	if err := store.Register(d); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 7 {
+		if err := store.Append("chat", "#a", time.Unix(1, 0), makeMsg(fmt.Sprint(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Advance(d, "#a", 5); err != nil {
+		t.Fatal(err)
+	}
+	entries, last, err := store.Unread(d, "#a", 50)
+	if err != nil || last != 7 || len(entries) != 2 || entries[0].Msg.Param(1) != "5" || entries[1].Msg.Param(1) != "6" {
+		t.Fatalf("unread suffix %v position %d error %v", entries, last, err)
+	}
+	entries[1] = nil
+	again, _, err := store.Unread(d, "#a", 1)
+	if err != nil || len(again) != 1 || again[0] == nil || again[0].Msg.Param(1) != "6" {
+		t.Fatalf("unread suffix shares storage: %v, %v", again, err)
+	}
+}

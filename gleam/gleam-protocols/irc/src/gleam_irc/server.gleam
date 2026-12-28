@@ -2001,15 +2001,24 @@ fn toggle(items: List(a), item: a, adding: Bool) -> List(a) {
 }
 
 pub fn valid_nick(nick: String) -> Bool {
-  nick != ""
-  && string.length(nick) <= 30
-  && list.all(string.to_graphemes(nick), fn(c) {
-    string.contains(
-      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-[]\\`^{}_|",
-      c,
-    )
-  })
-  && !string.contains("0123456789-", string.slice(nick, 0, 1))
+  let bytes = bit_array.from_string(nick)
+  bit_array.byte_size(bytes) <= 30
+  && case bytes {
+    <<first, tail:bits>> if first >= 65 && first <= 125 -> valid_nick_tail(tail)
+    _ -> False
+  }
+}
+
+// The IRC letters and specials occupy the contiguous ASCII range A through }.
+// Digits and hyphens are permitted only after the first character.
+fn valid_nick_tail(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> True
+    <<c, tail:bits>>
+      if { c >= 65 && c <= 125 } || { c >= 48 && c <= 57 } || c == 45
+    -> valid_nick_tail(tail)
+    _ -> False
+  }
 }
 
 fn valid_user(name: String) -> Bool {

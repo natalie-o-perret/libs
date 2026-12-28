@@ -37,15 +37,16 @@ func ReadPacket(r io.Reader) (Packet, error) {
 // WritePacket writes a single packet to w. The 1-byte type prefix is
 // prepended to payload before length-prefixing.
 func WritePacket(w io.Writer, t Type, payload []byte) error {
-	full := make([]byte, 1+len(payload))
-	full[0] = byte(t)
-	copy(full[1:], payload)
-	var lenBuf [4]byte
-	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(full)))
-	if _, err := w.Write(lenBuf[:]); err != nil {
-		return err
+	// Keep the length and body in a single channel write so SSH can
+	// carry a small packet in one frame.
+	frame := make([]byte, 5+len(payload))
+	binary.BigEndian.PutUint32(frame[:4], uint32(1+len(payload)))
+	frame[4] = byte(t)
+	copy(frame[5:], payload)
+	n, err := w.Write(frame)
+	if err == nil && n != len(frame) {
+		return io.ErrShortWrite
 	}
-	_, err := w.Write(full)
 	return err
 }
 

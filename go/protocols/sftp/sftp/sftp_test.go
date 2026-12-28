@@ -2,6 +2,7 @@ package sftp
 
 import (
 	"bytes"
+	"io"
 	"testing"
 	"time"
 )
@@ -94,5 +95,15 @@ func TestAttributeExtensions(t *testing.T) {
 		if _, _, err := DecodeAttrs(wire[:i], 0); err == nil {
 			t.Fatalf("accepted %d bytes", i)
 		}
+	}
+}
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestWritePacketShortWrite(t *testing.T) {
+	if err := WritePacket(shortWriter{}, TypeData, []byte("payload")); err != io.ErrShortWrite {
+		t.Fatalf("short write returned %v, want %v", err, io.ErrShortWrite)
 	}
 }

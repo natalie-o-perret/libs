@@ -61,7 +61,7 @@ func (s TaskSeq[T]) MapAsync[R any](fn func(context.Context, T) (R, error)) Task
 
 		var operationErr error
 		upstreamErr := s(ctx, func(value T) bool {
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 
@@ -70,13 +70,13 @@ func (s TaskSeq[T]) MapAsync[R any](fn func(context.Context, T) (R, error)) Task
 				operationErr = err
 				return false
 			}
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 			if !yield(mapped) {
 				return false
 			}
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 			return true
@@ -95,7 +95,7 @@ func (s TaskSeq[T]) FilterAsync(fn func(context.Context, T) (bool, error)) TaskS
 
 		var operationErr error
 		upstreamErr := s(ctx, func(value T) bool {
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 
@@ -104,7 +104,7 @@ func (s TaskSeq[T]) FilterAsync(fn func(context.Context, T) (bool, error)) TaskS
 				operationErr = err
 				return false
 			}
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 			if !keep {
@@ -113,7 +113,7 @@ func (s TaskSeq[T]) FilterAsync(fn func(context.Context, T) (bool, error)) TaskS
 			if !yield(value) {
 				return false
 			}
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 			return true
@@ -138,7 +138,7 @@ func (s TaskSeq[T]) Take(n int) TaskSeq[T] {
 
 		remaining := n
 		upstreamErr := s(ctx, func(value T) bool {
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 
@@ -146,7 +146,7 @@ func (s TaskSeq[T]) Take(n int) TaskSeq[T] {
 			if !yield(value) {
 				return false
 			}
-			if context.Cause(ctx) != nil {
+			if ctx.Err() != nil {
 				return false
 			}
 			return remaining > 0
@@ -164,7 +164,7 @@ func (s TaskSeq[T]) ForEach(ctx context.Context, fn func(context.Context, T) err
 
 	var operationErr error
 	upstreamErr := s(ctx, func(value T) bool {
-		if context.Cause(ctx) != nil {
+		if ctx.Err() != nil {
 			return false
 		}
 
@@ -172,7 +172,7 @@ func (s TaskSeq[T]) ForEach(ctx context.Context, fn func(context.Context, T) err
 			operationErr = err
 			return false
 		}
-		if context.Cause(ctx) != nil {
+		if ctx.Err() != nil {
 			return false
 		}
 		return true
@@ -183,10 +183,16 @@ func (s TaskSeq[T]) ForEach(ctx context.Context, fn func(context.Context, T) err
 // ToSlice consumes the sequence and returns the values produced before any
 // error together with that error.
 func (s TaskSeq[T]) ToSlice(ctx context.Context) ([]T, error) {
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
+	}
 	var values []T
-	err := s.ForEach(ctx, func(_ context.Context, value T) error {
+	err := s(ctx, func(value T) bool {
+		if ctx.Err() != nil {
+			return false
+		}
 		values = append(values, value)
-		return nil
+		return true
 	})
-	return values, err
+	return values, joinErrors(ctx, err)
 }

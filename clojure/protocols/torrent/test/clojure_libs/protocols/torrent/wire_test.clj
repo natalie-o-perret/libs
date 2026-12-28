@@ -25,6 +25,12 @@
   (is (thrown? Exception (bitfield/validate (byte-array [1]) 1)))
   (is (thrown? Exception (bitfield/create -1))))
 
+(deftest bit-count-includes-partial-words
+  (doseq [n (range 26)]
+    (let [bits (byte-array (take n (cycle [-1 0 85 -128 127])))]
+      (is (= (count (filter #(bitfield/has? bits %) (range (* 8 n))))
+             (bitfield/count bits))))))
+
 (defn roundtrip [message]
   (let [out (ByteArrayOutputStream.)]
     (peer/write-message out message)
