@@ -101,7 +101,7 @@ Each module's README describes its supported surface and limitations.
 ## IRC
 
 - Messages, modes, history, TCP/TLS clients, a standalone server, account-isolated
-  bouncers, active/passive DCC/XDCC, EDN/TOML configuration and all three CLIs are
+  bouncers, active/passive DCC/XDCC, EDN/TOML configuration and all four CLIs are
   available.
 - Clients support PLAIN, EXTERNAL, SCRAM-SHA-256 and SCRAM-SHA-512 through established
   SCRAM code and JDK primitives. The server supports PLAIN with explicit transport
@@ -109,10 +109,12 @@ Each module's README describes its supported surface and limitations.
 - Server administration, role/user modes, expanded queries and the upstream's 19
   concrete IRCv3 capabilities are implemented, with conditional SASL and STS.
   Bouncers bridge notifications, batch and extended JOIN data per downstream,
-  retain JOIN keys, optionally connect eagerly and answer CHATHISTORY TARGETS.
+  retain JOIN keys during reconnects, optionally connect eagerly and answer
+  CHATHISTORY TARGETS. A private state file can retain device positions, chat
+  and channel names across bouncer restarts. JOIN keys stay in memory.
   DCC supports owned passive tokens, RESUME/ACCEPT and signed-64-bit sizes with
   wrapping ACK validation. IPv6 DCC is unsupported. Server authentication remains
-  PLAIN-only and history stays in memory. The module README contains the
+  PLAIN-only and server history stays in memory. The module README contains the
   command-by-command parity matrix and intentional language adaptations.
 - This checkpoint is not a production-hardened ircd. Public-network interoperability,
   flood/load behaviour and production deployment have not been verified.

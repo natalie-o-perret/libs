@@ -32,17 +32,18 @@ for version tags, historical branches and the original Git commits.
 ## Cross-language tests
 
 [Run the IRC conformance suite](conformance/irc/devices.py) on Linux to test
-the 16 server and bouncer combinations across Blood, Gleam, Go and Roc.
-Clojure runs its own socket tests. Each cross-language pair uses two TLS
-upstreams and two devices per network. The test checks isolation, duplicate
+all 25 combinations across Blood, Clojure, Gleam, Go and Roc. Each server
+and bouncer pair uses two TLS upstreams and two devices per network.
+The test checks isolation, duplicate
 logins, messages missed during detach and state after restart.
 
 See [the workflow](.github/workflows/conformance.yml) for the pinned tools
-and build steps. Once the binaries are built, run
+and build steps. Install Python bcrypt and JDK 21 for the Clojure TLS fixtures.
+Once the binaries are built, run
 
 ```sh
 python3 conformance/irc/devices.py
-python3 conformance/irc/devices.py --server roc --bouncer gleam
+python3 conformance/irc/devices.py --server roc --bouncer clojure
 ```
 
 ## Contributing

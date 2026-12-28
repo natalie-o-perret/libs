@@ -92,9 +92,10 @@
 
 (deftest write-and-flush-failures-close-before-the-drain-deadline
   (doseq [phase [:write :flush]]
-    (let [{:keys [peer entered release failure]} (blocked-peer 2)]
+    (let [{:keys [peer entered release failure]} (blocked-peer 2)
+          delivered? (atom false)]
       (try
-        (transport/send! peer (message/message "ERROR" "bye"))
+        (transport/send! peer (message/message "ERROR" "bye") #(reset! delivered? true))
         (is (= true (deref entered 2000 :timeout)))
         (transport/drain-close! peer 10000)
         (reset! failure phase)
@@ -102,6 +103,7 @@
         (is (= true (deref (:closed peer) 2000 :timeout)))
         (writer-stopped! peer)
         (is (instance? IOException @(:write-error peer)))
+        (is (not @delivered?))
         (finally (.countDown release) (transport/close-peer! peer))))))
 
 (deftest stop-and-read-timeout-preempt-stalled-drains-and-clean-up-sessions

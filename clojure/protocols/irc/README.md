@@ -13,6 +13,7 @@ From this directory:
 
 ```sh
 clojure -M:test
+clojure -M:irc client.edn
 clojure -M:ircd
 clojure -M:ircd server.toml
 clojure -M:ircb bouncer.edn
@@ -21,7 +22,9 @@ clojure -M:ircx download.edn
 
 The default ircd listens on `127.0.0.1:6667`, with no configured credentials.
 Library listeners default to loopback and an ephemeral port.
-The CLIs take one EDN or TOML file, not the Go command-line flags.
+The CLIs take an EDN or TOML file. The console client takes the same
+`:client` options as the library. It reads one IRC command per line from
+stdin, prints server messages and detaches on QUIT or end of input.
 
 ## Library
 
@@ -164,7 +167,19 @@ Explicit CHATHISTORY replies use BATCH and keep the original message IDs.
 TARGETS lists recent conversations within exclusive timestamp bounds, excluding
 channels the user has left. Completion markers depend on `draft/chathistory`,
 not on the separate `message-tags` capability.
-History disappears when the process stops.
+For selective replay set `:user "device-Desk_2"` on the client. A device
+label is case-sensitive and accepts 1 to 32 ASCII letters, digits, underscores
+or hyphens. A second live connection with that label on the same account
+and network is rejected. Up to 64 devices can track their own positions
+in each network's history. Unlabelled clients retain the recent replay.
+
+Set `:state-file "/private/ircb.edn"` under `:bouncer` (`state_file` in TOML)
+to retain chat history, device positions, nicknames and joined channel names
+across restarts. Use a private, writable directory for the snapshot and its
+sibling lock file. Chat is stored as plaintext. Only one process can open
+the file at a time. Passwords and channel keys stay out of the snapshot.
+Rejoin keyed channels manually after restart. Omitting the path keeps
+state in memory.
 
 The bouncer advertises `server-time`, `message-tags`, `echo-message`, `multi-prefix`,
 `batch`, `draft/chathistory`, `away-notify`, `extended-join`, `setname`, `cap-notify`,
@@ -305,7 +320,8 @@ use the maps described above, with underscore keys in TOML.
   NAMES membership at 4,096 per channel. Oversized upstream state closes and
   reconnects only that upstream.
 - Nicknames are ASCII RFC-style names up to 30 characters. Usernames are ASCII
-  tokens up to 16. Channels are at most 50 UTF-8 bytes, using `#` or `&`.
+  tokens up to 16, plus the device syntax above. Channels are at most 64
+  UTF-8 bytes, using `#` or `&`.
 - A server reply or relay that cannot fit the wire limit returns `417` and leaves
   routing state unchanged. It does not disconnect an innocent recipient.
 - Network CHATHISTORY limits are 1 to 100. Pure `history/select-history` supports
@@ -339,14 +355,14 @@ use the maps described above, with underscore keys in TOML.
 | Server IRCv3 caps | All 19 concrete Go caps: server-time, message-tags, batch, draft/chathistory, echo-message, multi-prefix, away-notify, extended-join, setname, cap-notify, invite-notify, userhost-in-names, no-implicit-names, standard-replies, account-tag, account-notify, chghost, extended-monitor, labeled-response. SASL PLAIN and STS are conditional |
 | Server administrative commands | OPER, KILL, WALLOPS, STATS u, ADMIN, INFO and LUSERS are implemented. Other STATS selectors return the Go-style empty report terminator. Operator privileges require OPER, not a self-granted user mode. Final ERROR delivery uses bounded FIFO draining |
 | Other server extensions | User modes, MONITOR +/-/C/L/S with a 100-nick limit, SETNAME, account/vhost login, CHGHOST and legacy QUIT/JOIN/mode restoration, deduplicated shared/extended-monitor notifications, extended JOIN and per-recipient NAMES. r/z are server-managed user modes. Server-side SASL EXTERNAL/SCRAM are absent in Go too |
-| Server RFC variants | JOIN 0, multi-target messaging and wildcard WHO are implemented. Native channel names retain the 50-byte bound rather than Go's 64. WHOX fields, ELIST filters, CALLERID, EXTBAN matching, federation and service commands have no Go handlers and remain unadvertised or return 421 |
+| Server RFC variants | JOIN 0, multi-target messaging and wildcard WHO are implemented. Channel names accept up to 64 UTF-8 bytes. WHOX fields, ELIST filters, CALLERID, EXTBAN matching, federation and service commands have no Go handlers and remain unadvertised or return 421 |
 | Server configuration | :opers maps names to bcrypt :password-hash. :accounts additionally accepts distinct :name and :host. Existing :ssl-context keeps TLS-only behaviour, optional :tls-port/:tls-bind add a second TLS listener beside plaintext. :sts requires :port, :duration-seconds and :hostnames, with optional :preload?. TLS policy is SNI-gated and cannot be CAP REQ'd |
 | Bouncer | Account-owned upstreams, multiple devices, lazy/eager connect, reconnect/rejoin with saved JOIN keys, cached roles and notifications, bounded offline chat, local CHATHISTORY/TARGETS and per-device capability rendering |
-| Bouncer limits | History remains in memory, as upstream. Capability bridging is explicit, not an arbitrary capability proxy. Account-owned networks replace the shared global network list |
+| Bouncer limits | Optional on-disk history with per-device cursors. Capability bridging is explicit, not an arbitrary capability proxy. Account-owned networks replace the shared global network list |
 | DCC | CTCP, IPv4 SEND, quoted names, active/passive send/receive, owned-token negotiation, RESUME/ACCEPT, signed-64-bit sizes and offsets, wrapping ACK validation, cancellation and timeouts |
 | Advanced DCC | IPv6 is unsupported. DCC remains unauthenticated plaintext |
 | XDCC | Pack parsing/formatting, SEND/LIST requests, opt-in bot serving and slot limits |
-| Config and CLIs | EDN/TOML with explicit supported schema, PKCS12 TLS, ircd, ircb and ircx entry points |
+| Config and CLIs | EDN/TOML with explicit supported schema, PKCS12 TLS, irc, ircd, ircb and ircx entry points |
 | Packaging | Go containers, Makefiles and standalone native binaries are not translated |
 
 Unsupported server commands return `421`, unsupported channel modes return `472`,

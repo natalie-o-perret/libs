@@ -26,6 +26,7 @@ class WorkflowTests(unittest.TestCase):
         for path, workflows in {
             "go/data/go.mod": ["go-ci", "go-api-docs"],
             "go/protocols/irc/go.sum": ["go-ci", "go-api-docs", "conformance"],
+            "clojure/protocols/irc/deps.edn": ["clojure", "clojure-benchmarks", "conformance"],
             "clojure/data/deps.edn": ["clojure", "clojure-benchmarks"],
             ".github/workflows/clojure-benchmarks.yml": ["clojure-benchmarks"],
             "blood/package.lock": ["blood", "conformance"],

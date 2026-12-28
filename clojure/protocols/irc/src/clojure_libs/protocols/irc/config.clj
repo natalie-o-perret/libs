@@ -33,7 +33,7 @@
                      :handshake-timeout-ms :queue-size :allow-insecure-auth? :allow-insecure-auth :need-client-auth? :need-client-auth})
 (def server-fields (into common-fields #{:network :motd :accounts :password-hash :require-auth? :require-auth
                                          :history-limit :max-channels :max-channels-per-user :opers :sts :tls-port :tls-bind}))
-(def bouncer-fields (into common-fields #{:users :history-limit :replay-limit :max-channels-per-network}))
+(def bouncer-fields (into common-fields #{:users :state-file :history-limit :replay-limit :max-channels-per-network}))
 (def client-fields #{:host :port :nick :user :realname :password :tls? :tls-enabled :tls :sasl :channels
                      :requested-caps :disable-default-caps? :disable-default-caps :allow-insecure-auth? :allow-insecure-auth
                      :connect-timeout-ms :registration-timeout-ms :read-timeout-ms :reconnect-delay-ms :auto-reconnect?

@@ -33,7 +33,7 @@
       (let [state (assoc-in state [:clients id :registered?] true)
             tokens [(str "NETWORK=" (:network state)) "CASEMAPPING=rfc1459" "CHANTYPES=#&" "PREFIX=(qaohv)~&@%+"
                     "CHANMODES=beI,k,l,imnpst"
-                    "NICKLEN=30" "CHANNELLEN=50" (str "MAXCHANNELS=" (:max-channels-per-user state)) "MAXBANS=100"
+                    "NICKLEN=30" "CHANNELLEN=64" (str "MAXCHANNELS=" (:max-channels-per-user state)) "MAXBANS=100"
                     "MONITOR=100" "CHATHISTORY=100" "MSGREFTYPES=timestamp,msgid" "TARGMAX=PRIVMSG:32,NOTICE:32,TAGMSG:32"]
             welcome (result state [[id (server-message state "001" [nick (str "Welcome to " (:network state) " " nick)])]
                                    [id (server-message state "002" [nick (str "Your host is " (:name state))])]
@@ -355,7 +355,7 @@
       "USER" (cond
                (:registered? client) (reply state id "462" "Already registered")
                (or (not= 4 (count (:params msg)))
-                   (not (re-matches #"[A-Za-z0-9._-]{1,16}" (message/param msg 0))))
+                   (not (message/valid-user? (message/param msg 0))))
                (reply state id "461" "USER" "Invalid USER parameters")
                :else (result (update-in state [:clients id] assoc :user (message/param msg 0) :realname (message/param msg 3)) []))
       "PING" (if (empty? (message/param msg 0)) (reply state id "409" "No origin")

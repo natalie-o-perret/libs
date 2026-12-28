@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check device replay across 16 IRC server and bouncer pairings on Linux.
+"""Check device replay across 25 IRC server and bouncer pairings on Linux.
 
 Requires Python 3.11+, OpenSSL and the pinned compilers in the language workflows.
 Run these commands from the repository root.
 
     (cd blood && blood pkg fetch && bash protocols/irc/build.sh)
+    (cd clojure/protocols/irc && clojure -P -M:ircd)
     (cd go/protocols/irc && GOWORK=off make bins)
     (cd gleam/gleam-protocols/irc && gleam build)
     (cd roc && bash protocols/irc/native/build.sh)
@@ -16,6 +17,8 @@ BLOOD_BIN, GO_BIN and ROC_BIN override binary directories. Use Blood's ircd
 for multi-channel chat. GLEAM_IRC overrides the Gleam project directory.
 Set individual executable paths with e.g. BLOOD_SERVER, ROC_BOUNCER or
 GLEAM_SERVER. Otherwise Gleam runs via gleam run -m gleam_irc/ircd or ircb.
+Clojure uses its own ircd and ircb aliases from CLOJURE_IRC. The Clojure
+pairs need the JDK keytool and the Python bcrypt package for test fixtures.
 
 Each pairing runs two independent TLS servers and one bouncer on loopback.
 It uses fresh credentials, a private test CA and a temporary history store.
@@ -25,6 +28,7 @@ channel rejoin and a restart with different outstanding messages per device.
 """
 import argparse
 import ctypes
+import json
 import os
 import queue
 import secrets
@@ -42,7 +46,7 @@ from pathlib import Path
 
 HOST = "127.0.0.1"
 NETWORKS = ("alpha", "beta")
-LANGUAGES = ("blood", "go", "roc", "gleam")
+LANGUAGES = ("blood", "go", "roc", "gleam", "clojure")
 DESK = "Desk_2"
 PHONE = "Phone_1-A"
 
@@ -58,11 +62,17 @@ def commands(root, servers, bouncers):
         "roc": "roc",
     }
     gleam = path("GLEAM_IRC", root / "gleam/gleam-protocols/irc")
+    clojure = path("CLOJURE_IRC", root / "clojure/protocols/irc")
     programs = {}
     for role, languages in (("server", servers), ("bouncer", bouncers)):
         for lang in languages:
             variable = f"{lang}_{role}".upper()
             name = "ircd" if role == "server" else "ircb"
+            if lang == "clojure" and variable not in os.environ:
+                if not (clojure / "deps.edn").is_file() or not shutil.which("clojure"):
+                    raise SystemExit(f"Need clojure on PATH and a project at {clojure}")
+                programs[lang, role] = (["clojure", "-M:" + name], clojure)
+                continue
             if lang == "gleam" and variable not in os.environ:
                 if not (gleam / "gleam.toml").is_file() or not shutil.which("gleam"):
                     raise SystemExit(f"Need gleam on PATH and a project at {gleam}")
@@ -99,6 +109,24 @@ def certificates(folder):
             "-CAcreateserial", "-days", "1", "-out", "server.pem", "-extfile", "extensions")
     openssl("verify", "-x509_strict", "-CAfile", "ca.pem", "-purpose", "sslserver", "server.pem")
     return folder / "ca.pem", folder / "server.pem", folder / "server.key"
+
+
+def jvm_stores(folder):
+    """Use exactly the same server key and CA as the other four implementations."""
+    password = secrets.token_hex(16)
+    env = dict(os.environ, STOREPASS=password)
+    subprocess.run(["openssl", "pkcs12", "-export", "-in", "server.pem", "-inkey", "server.key",
+                    "-out", "server.p12", "-passout", "env:STOREPASS"],
+                   env=env, cwd=folder, check=True, timeout=30)
+    subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "testca", "-file", "ca.pem",
+                    "-keystore", "trust.p12", "-storetype", "PKCS12", "-storepass:env", "STOREPASS"],
+                   env=env, cwd=folder, check=True, timeout=30)
+    return password
+
+
+def test_hash(password):
+    import bcrypt
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=4, prefix=b"2a")).decode()
 
 
 def stop(proc):
@@ -218,6 +246,8 @@ class Scenario:
         self.folder, self.programs = folder, programs
         self.server, self.bouncer = server, bouncer
         self.ca, self.cert, self.key = certificates(folder)
+        if "clojure" in (server, bouncer):
+            self.storepass = jvm_stores(folder)
         self.tls = dict(IRC_TLS_CERT=str(self.cert), IRC_TLS_KEY=str(self.key))
         self.ctx = ssl.create_default_context(cafile=str(self.ca))
         self.ctx.verify_flags |= ssl.VERIFY_X509_STRICT
@@ -230,6 +260,9 @@ class Scenario:
         lang = self.server if role == "server" else self.bouncer
         config = self.folder / f"{role}-{name}.toml"
         config.write_text(text)
+        if lang == "clojure":
+            listen = start(stack, self.programs[lang, role], config)
+            return listen(f"listening on {HOST}:")[0]
         flag = "--config" if lang == "blood" else "-config"
         listen = start(stack, self.programs[lang, role], flag, config)
         return listen("TLSLISTEN " if lang == "blood" else f"listening addr={HOST}:")[0]
@@ -237,6 +270,17 @@ class Scenario:
     def upstream(self, stack, name):
         program = self.programs[self.server, "server"]
         password = self.remote[name]
+        if self.server == "clojure":
+            return self.configured(stack, "server", name, f'''[server]
+name="irc.example.test"
+network="{name}"
+bind="{HOST}"
+port=0
+password_hash="{test_hash(password)}"
+[server.tls]
+key_store={json.dumps(str(self.folder / "server.p12"))}
+key_password="{self.storepass}"
+''')
         if self.server == "roc":
             listen = start(stack, program, "0", IRC_PASSWORD=password, **self.tls)
             return listen("LISTEN ")[0]
@@ -257,6 +301,33 @@ password="{password}"
 
     def proxy(self, stack):
         program = self.programs[self.bouncer, "bouncer"]
+        if self.bouncer == "clojure":
+            cfg = f'''[bouncer]
+bind="{HOST}"
+port=0
+history_limit=50
+state_file={json.dumps(str(self.folder / "history.edn"))}
+[bouncer.tls]
+key_store={json.dumps(str(self.folder / "server.p12"))}
+key_password="{self.storepass}"
+[bouncer.users.guest]
+password_hash="{test_hash(self.guest)}"
+'''
+            for name in NETWORKS:
+                cfg += f'''
+[bouncer.users.guest.networks.{name}]
+host="{HOST}"
+port={self.ports[name]}
+nick="alice"
+user="alice"
+password="{self.remote[name]}"
+auto_connect=true
+[bouncer.users.guest.networks.{name}.tls]
+trust_store={json.dumps(str(self.folder / "trust.p12"))}
+trust_password="{self.storepass}"
+'''
+            port = self.configured(stack, "bouncer", "shared", cfg)
+            return dict.fromkeys(NETWORKS, port), {n: f"guest/{n}:{self.guest}" for n in NETWORKS}
         if self.bouncer == "roc":
             cfg = "\n".join(f"{n.upper()} 0 {HOST} {self.ports[n]} alice" for n in NETWORKS)
             env = dict(IRC_BOUNCER_CONFIG=cfg, IRC_UPSTREAM_TLS="true",

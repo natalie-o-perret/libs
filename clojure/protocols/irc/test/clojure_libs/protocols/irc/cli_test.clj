@@ -63,3 +63,25 @@
               (finally (client/close! c))))
           (finally (stop-process! process) (server/stop! upstream))))
       (finally (support/delete-temp! dir)))))
+
+(deftest console-client-round-trip
+  (let [dir (support/temp-dir)
+        srv (server/start! {})]
+    (try
+      (let [{:keys [^Process process lines] :as proc}
+            (start-process! dir "irc" {:client {:port (:port srv) :nick "console"}})]
+        (try
+          (with-open [writer (io/writer (.getOutputStream process))]
+            (.write writer "PING console-round-trip\n")
+            (.flush writer)
+            (is (loop [left 600]
+                  (cond
+                    (some #(re-find #" PONG .*console-round-trip" %) @lines) true
+                    (or (zero? left) (not (.isAlive process))) false
+                    :else (do (Thread/sleep 50) (recur (dec left)))))
+                (pr-str @lines))
+            (.write writer "QUIT\n"))
+          (is (.waitFor process 5 TimeUnit/SECONDS))
+          (is (zero? (.exitValue process)))
+          (finally (stop-process! proc))))
+      (finally (server/stop! srv) (support/delete-temp! dir)))))
