@@ -13,6 +13,7 @@ typecheck:
 test:
 	@set -e; for package in $(PACKAGES); do (cd "$$package" && gleam test); done
 	@cd gleam-protocols/irc && python3 test/cli_loopback.py
+	@cd gleam-protocols/irc && python3 -B test/tls_restart.py
 	@cd gleam-protocols/sftp && python3 test/openssh_loopback.py
 
 .PHONY: package

@@ -40,7 +40,7 @@ exercise(Credential) ->
         after gen_tcp:close(D) end
     catch Class:Reason:Stack -> {error, unicode:characters_to_binary(io_lib:format("~p:~p ~p", [Class, Reason, Stack]))}
     after
-        gen_tcp:close(UL), gen_tcp:close(DL), exit(Source, shutdown), exit(Worker, shutdown),
+        irc_transport_ffi:close_listener(UL), irc_transport_ffi:close_listener(DL), exit(Source, shutdown), exit(Worker, shutdown),
         demonitor(SM, [flush]), demonitor(WM, [flush])
     end.
 
@@ -55,7 +55,8 @@ wrong_password(DL, DP, UL, UP, Credential) ->
         send(D, <<"PASS incorrect">>),
         receive {denied, {error, <<"invalid local password">>}} -> ok after 3000 -> error(auth_bypass) end,
         {error, closed} = gen_tcp:recv(D, 0, 2000),
-        {error, timeout} = gen_tcp:accept(UL, 50)
+        {tcp, Raw} = UL,
+        {error, timeout} = gen_tcp:accept(Raw, 50)
     after exit(Pid, shutdown) end.
 
 recv(Socket) -> {ok, Line} = gen_tcp:recv(Socket, 0, 3000), {ok, Message} = gleam_irc:parse(Line), Message.

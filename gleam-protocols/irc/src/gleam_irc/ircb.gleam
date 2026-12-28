@@ -6,6 +6,7 @@ import gleam_irc
 import gleam_irc/auth
 import gleam_irc/config
 import gleam_irc/internal/session
+import gleam_irc/internal/storage
 import gleam_irc/server
 import gleam_irc/transport
 
@@ -37,12 +38,27 @@ pub fn main() -> Nil {
     })
     use size <- result.try(config.optional("IRC_HISTORY_LIMIT"))
     use limit <- result.try(bounded(option.unwrap(size, "100"), 0, 1000))
-    let network = session.Network(host, port, tls, pass, limit)
-    use listener <- result.try(transport.listen_loopback(listen_port))
+    use ca <- result.try(config.optional("IRC_UPSTREAM_CA_FILE"))
+    use path <- result.try(config.optional("IRC_STATE_FILE"))
+    use binding <- result.try(config.binding())
+    use listener <- result.try(transport.listen(listen_port, binding))
+    use saved <- result.try(storage.open(
+      path,
+      password,
+      host,
+      port,
+      tls,
+      nick,
+      limit,
+    ))
+    let network = session.Network(host, port, tls, pass, limit, ca, saved.0)
     io.println(
-      "IRC loopback bouncer started on 127.0.0.1:" <> int.to_string(listener.1),
+      config.listener_name(binding, "bouncer") <> int.to_string(listener.1),
     )
-    session.run(listener.0, credential, network, nick)
+    let outcome = session.run(listener.0, credential, network, saved.1)
+    storage.close(saved.0)
+    transport.close_listener(listener.0)
+    outcome
   }
   case startup {
     Ok(_) -> Nil

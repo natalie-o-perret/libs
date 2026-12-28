@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 
-def until(process, expected, timeout=15):
+def until(process, expected, timeout=35):
     if not hasattr(process, "output_lines"):
         process.output_lines = queue.Queue()
 

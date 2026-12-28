@@ -6,6 +6,7 @@ import gleam/result
 import gleam/string
 import gleam_irc/auth
 import gleam_irc/server.{type Server}
+import gleam_irc/transport
 import tom
 
 pub type Config {
@@ -130,3 +131,28 @@ fn read_file(path: String) -> Result(String, String)
 /// Missing values are permitted, malformed values still fail configuration.
 @external(erlang, "irc_config_ffi", "optional")
 pub fn optional(name: String) -> Result(Option(String), String)
+
+/// The daemon and bouncer deliberately share the same listener policy.
+pub fn binding() -> Result(transport.Binding, String) {
+  use host <- result.try(optional("IRC_LISTEN_HOST"))
+  use cert <- result.try(optional("IRC_TLS_CERT"))
+  use key <- result.try(optional("IRC_TLS_KEY"))
+  let address = option.unwrap(host, "127.0.0.1")
+  case cert, key {
+    option.Some(cert), option.Some(key) ->
+      Ok(transport.Encrypted(address, cert, key))
+    option.None, option.None if address == "127.0.0.1" -> Ok(transport.Loopback)
+    _, _ ->
+      Error(
+        "set both IRC_TLS_CERT and IRC_TLS_KEY for TLS, required off loopback",
+      )
+  }
+}
+
+pub fn listener_name(binding: transport.Binding, role: String) -> String {
+  case binding {
+    transport.Loopback -> "IRC loopback " <> role <> " started on 127.0.0.1:"
+    transport.Encrypted(host, _, _) ->
+      "IRC TLS " <> role <> " started on " <> host <> ":"
+  }
+}

@@ -11,15 +11,15 @@ table before choosing it.
 
 | Directory | Package | Working surface | Main gaps |
 | --- | --- | --- | --- |
-| [irc](irc/README.md) | `gleam_irc` | IRCv3 codec, TCP/TLS client, authenticated concurrent local daemon, channel privileges, operators, SASL mechanisms, history, single-network bouncer with reconnect and replay, DCC transfer and XDCC notice parsing | Inbound TLS, durable bouncer storage, automatic client CAP/SASL negotiation, additional IRCv3 features and XDCC serving |
+| [irc](irc/README.md) | `gleam_irc` | IRCv3 codec, TCP/TLS client, authenticated TLS daemon, channel privileges, operators, SASL mechanisms, history, single-network TLS bouncer with reconnect and encrypted SQLite replay, DCC transfer and XDCC notice parsing | Automatic client CAP/SASL negotiation, additional IRCv3 features and XDCC serving |
 | [ftp](ftp/README.md) | `gleam_ftp` | FTP codec, verified explicit/implicit FTPS client, active/passive transfers, durable filesystem, authenticated concurrent local daemon and TOML config | Server TLS, streaming, per-user homes and graceful transfer draining |
 | [sftp](sftp/README.md) | `gleam_sftp` | SFTP v3 codecs, client wrappers, virtual/durable filesystems, generic backend and OTP SSH adapters/CLI | Outbound SSH interoperability, per-user roots and pipelining |
 | [torrent](torrent/README.md) | `gleam_torrent` | Bencode, metadata, bitfields, peer codec and TCP client, piece verification, HTTP(S) tracker client, `info` CLI | No exhaustive interoperability or load testing, stricter piece-block and metadata validation |
 
 ## Build and test
 
-Requires Gleam 1.19 and OTP 29. Protocol logic is Gleam. Erlang FFI is limited to
-network/file I/O, cryptography, OTP SSH adapters, runtime arguments and local test
+Requires Gleam 1.19 and OTP 29. The IRC package also needs rebar3 and a C compiler for esqlite. Protocol logic is Gleam. Erlang FFI is limited to
+network/file I/O, SQLite, cryptography, OTP SSH adapters, runtime arguments and local test
 fixtures. Each package declares its own dependencies. Commit the per-package
 manifests for repeatable builds.
 

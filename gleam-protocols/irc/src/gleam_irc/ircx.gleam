@@ -15,11 +15,15 @@ pub fn main() -> Nil {
     )
     use nick <- result.try(config.environment("IRC_NICK"))
     use tls <- result.try(case config.environment("IRC_TLS") {
-      Ok("false") -> Ok(False)
+      Ok("false") if host == "127.0.0.1" -> Ok(False)
       Ok("true") | Error(_) -> Ok(True)
-      _ -> Error("IRC_TLS must be true or false")
+      _ -> Error("IRC_TLS=false requires 127.0.0.1")
     })
-    use socket <- result.try(transport.connect(host, port, tls))
+    use ca <- result.try(config.optional("IRC_CA_FILE"))
+    use socket <- result.try(case tls {
+      True -> transport.connect_tls(host, port, ca)
+      False -> transport.connect(host, port, False)
+    })
     let output = {
       use _ <- result.try(case config.environment("IRC_PASSWORD") {
         Ok(password) ->
