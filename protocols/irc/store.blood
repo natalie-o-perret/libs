@@ -1,12 +1,50 @@
 namespace irc.history
 
 @derive(std.Json, Eq)
-pub struct Stored { network: str, target: str, time: str, line: str }
+pub struct Stored { network: str, target: str, time: str, line: str, sequence: u64 = 0 }
 
 @derive(std.Json, Eq)
 pub struct Store {
     version: u64 = 1, next_id: u64 = 1, limit: u64 = 500, records: Vec<Stored> = [],
-    resumes: Vec<Resume> = [],
+    resumes: Vec<Resume> = [], cursors: Vec<Cursor> = [],
+}
+
+/// A stable local arrival sequence survives clock rollback, duplicate upstream
+/// msgids and retention. Legacy records without a sequence precede all cursors.
+@derive(std.Json, Eq)
+pub struct Cursor { network: str, account: str, device: str, through: u64 = 0 }
+
+/// Cursor indices are stable for the lifetime of a loaded store.
+pub fn Store.cursor(mut store: Store, network: str, account: str, device: str) -> u64 fails { irc.Error } {
+    if !irc.config.valid_account(network) || !irc.config.valid_account(account) || !irc.config.valid_device(device) { fail irc.Error.InvalidConfig }
+    for i in 0..store.cursors.len() {
+        let saved = store.cursors[i]
+        if saved.network == network && saved.account == account && saved.device == device { return i }
+    }
+    if store.cursors.len() >= 4096 { fail irc.Error.InvalidLimit }
+    store.cursors.push(Cursor { network: network.clone(), account: account.clone(), device: device.clone() })
+    store.cursors.len() - 1
+}
+
+/// Replay the newest 50 retained arrivals per target. Explicit CHATHISTORY
+/// queries still use server-time and never read or advance this cursor.
+pub fn Store.unread(store: Store, index: u64, target: str) -> Selection fails { irc.Error } {
+    if index >= store.cursors.len() { fail irc.Error.InvalidConfig }
+    let saved = store.cursors[index]
+    let key = irc.key(target)
+    let entries: Vec<Entry> = []
+    let complete = true
+    let i = store.records.len()
+    while i > 0 {
+        i = i - 1
+        let record = store.records[i]
+        if saved.through > 0 && record.sequence <= saved.through { break }
+        if record.network != saved.network || record.target != key { continue }
+        if entries.len() == 50 { complete = false; break }
+        entries.push(Entry { time: record.time.clone(), msg: irc.read(record.line)? })
+    }
+    entries.reverse()
+    Selection { entries: move entries, complete }
 }
 
 /// Upstream acknowledgements only. Message history does not imply membership.
@@ -70,6 +108,7 @@ pub fn Store.append(mut store: Store, network: str, target: str, time: str, mess
     if network.is_empty() || network.len() > 256 || !irc.safe(network) || !(irc.valid_channel(target) || irc.valid_nick(target)) || store.limit > 10000 { fail irc.Error.InvalidConfig }
     if message.command != "PRIVMSG" && message.command != "NOTICE" && message.command != "TAGMSG" { fail irc.Error.InvalidLine }
     if store.next_id == 18446744073709551615 { fail irc.Error.SessionLimit }
+    let sequence = store.next_id
     let msg = message.clone()
     if !msg.tags.contains("msgid") { msg.tags.insert("msgid", "blood-${store.next_id}") }
     msg.tags.insert("time", time.clone())
@@ -88,7 +127,7 @@ pub fn Store.append(mut store: Store, network: str, target: str, time: str, mess
         else { keep.push(record.clone()) }
     }
     if keep.len() >= 100000 { fail irc.Error.InvalidLimit }
-    keep.push(Stored { network: net, target: key, time: time.clone(), line: move line })
+    keep.push(Stored { network: net, target: key, time: time.clone(), line: move line, sequence })
     store.records = move keep
     msg
 }
@@ -98,7 +137,7 @@ pub fn Store.query(store: Store, network: str, target: str, subcommand: str, sel
 }
 
 pub fn Store.validate(store: Store) fails { irc.Error } {
-    if store.version != 1 || store.limit > 10000 || store.next_id == 0 || store.records.len() > 100000 { fail irc.Error.HistoryCorrupt }
+    if store.version != 1 || store.limit > 10000 || store.records.len() >= store.next_id || store.records.len() > 100000 { fail irc.Error.HistoryCorrupt }
     if store.resumes.len() > 256 { fail irc.Error.HistoryCorrupt }
     let networks = Set.new<str>()
     for saved in store.resumes {
@@ -113,8 +152,17 @@ pub fn Store.validate(store: Store) fails { irc.Error } {
             if !irc.valid_channel(channel) || channel.len() > 500 || !channels.insert(irc.key(channel)) { fail irc.Error.HistoryCorrupt }
         }
     }
+    if store.cursors.len() > 4096 { fail irc.Error.HistoryCorrupt }
+    let identities = Set.new<str>()
+    for saved in store.cursors {
+        if !irc.config.valid_account(saved.network) || !irc.config.valid_account(saved.account) || !irc.config.valid_device(saved.device)
+            || saved.through >= store.next_id || !identities.insert("${saved.network}/${saved.account}/${saved.device}") { fail irc.Error.HistoryCorrupt }
+    }
     let counts = Map.new<str, u64>()
+    let previous: u64 = 0
     for record in store.records {
+        if record.sequence >= store.next_id || previous != 0 && record.sequence <= previous { fail irc.Error.HistoryCorrupt }
+        previous = record.sequence
         if record.network.is_empty() || record.network.len() > 256 || !irc.safe(record.network) || record.network != irc.key(record.network) || record.target != irc.key(record.target)
             || !(irc.valid_channel(record.target) || irc.valid_nick(record.target)) { fail irc.Error.HistoryCorrupt }
         let _ = timestamp(record.time)?

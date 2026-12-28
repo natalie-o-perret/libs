@@ -9,6 +9,15 @@ pub fn valid_account(name: str) -> bool {
     true
 }
 
+/// Device labels are case sensitive. They only select replay after account authentication.
+pub fn valid_device(id: str) -> bool {
+    if id.is_empty() || id.len() > 32 { return false }
+    for b in std.bytes.of_str(id) {
+        if !(b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 95 || b == 45) { return false }
+    }
+    true
+}
+
 pub fn accounts(text: str) -> Credentials fails { irc.Error } {
     let out = Map.new<str, str>()
     for line in text.lines() {

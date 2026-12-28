@@ -13,6 +13,7 @@ priv fn run() needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock, std.sys
     if original.len() == 1 && original[0] == "--help" {
         std.sys.Stdio.eprintln("irc-client [--interactive] (PORT NICK | --config PATH) [COMMAND ...]")
         std.sys.Stdio.eprintln("Use /join #room, /msg target text, /notice target text, /part #room, /nick name, /names #room, /quit or raw IRC lines.")
+        std.sys.Stdio.eprintln("Set IRC_DEVICE_ID for per-device replay on a configured bouncer.")
         return
     }
     let explicit = !original.is_empty() && (original[0] == "--interactive" || original[0] == "-i")
@@ -28,6 +29,10 @@ priv fn run() needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock, std.sys
         if !irc.config.valid_token(password) { fail irc.Error.InvalidConfig }
         irc.settings.Client { server: "127.0.0.1:${irc.config.port(args[0])?}", tls: false,
             nick: args[1].clone(), user: args[1].clone(), real_name: args[1].clone(), password }
+    }
+    if std.sys.Env.var("IRC_DEVICE_ID") is .Some(id) {
+        if !irc.config.valid_device(id) { fail irc.Error.InvalidConfig }
+        config.user = "device-${id}"
     }
     let started = irc.client.start(irc.settings.client(config)?)?
     let connection = irc.transport.connect(config)?
