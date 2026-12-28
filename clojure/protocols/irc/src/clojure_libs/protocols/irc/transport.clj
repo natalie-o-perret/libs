@@ -57,6 +57,10 @@
 
 (defn close-peer! [peer]
   (when (compare-and-set! (:closed? peer) false true)
+    ;; JSSE may try to read the peer's close_notify during close. A detached
+    ;; client can keep the TCP socket open long after receiving our shutdown.
+    (when (instance? SSLSocket (:socket peer))
+      (try (.setSoTimeout ^Socket (:socket peer) 500) (catch Exception _)))
     (try (.close ^Socket (:socket peer)) (catch Exception _))
     (when-let [^Thread writer @(:writer peer)] (.interrupt writer))
     (deliver (:closed peer) true))
@@ -94,7 +98,11 @@
                              (when-not @(:closed? peer)
                                (let [item (.take ^ArrayBlockingQueue (:queue peer))]
                                  (if (= ::close item) (.flush out)
-                                     (do (.write out ^bytes item) (.flush out) (recur)))))))
+                                     (let [[bytes written!] item]
+                                       (.write out ^bytes bytes)
+                                       (.flush out)
+                                       (when written! (written!))
+                                       (recur)))))))
                          (catch InterruptedException _)
                          (catch Exception e (reset! (:write-error peer) e))
                          (finally (close-peer! peer))))))
@@ -102,17 +110,22 @@
 
 (defn enqueue!
   "Nonblocking enqueue only. Returns false when closed, draining or full. Never closes the socket."
-  [peer msg]
-  (let [bytes (.getBytes (str (message/format msg) "\r\n") StandardCharsets/UTF_8)]
-    (locking (:queue peer)
-      (and (not @(:closed? peer)) (not @(:draining? peer)) (.offer ^ArrayBlockingQueue (:queue peer) bytes)))))
+  ([peer msg] (enqueue! peer msg nil))
+  ([peer msg written!]
+   (let [bytes (.getBytes (str (message/format msg) "\r\n") StandardCharsets/UTF_8)]
+     (locking (:queue peer)
+       (and (not @(:closed? peer)) (not @(:draining? peer))
+            (.offer ^ArrayBlockingQueue (:queue peer) [bytes written!]))))))
 
-(defn send! [peer msg]
-  (let [[sent? draining?] (locking (:queue peer) [(enqueue! peer msg) @(:draining? peer)])]
-    (when-not sent?
-      (when-not draining? (close-peer! peer))
-      (throw (ex-info "IRC peer closed, draining or write queue full" {:type ::closed}))))
-  nil)
+(defn send!
+  "Queue a message. The optional writer callback runs only after a successful flush."
+  ([peer msg] (send! peer msg nil))
+  ([peer msg written!]
+   (let [[sent? draining?] (locking (:queue peer) [(enqueue! peer msg written!) @(:draining? peer)])]
+     (when-not sent?
+       (when-not draining? (close-peer! peer))
+       (throw (ex-info "IRC peer closed, draining or write queue full" {:type ::closed}))))
+   nil))
 
 (defn read-message! [peer]
   (when-let [line (read-line! (:input peer))] (message/parse line)))

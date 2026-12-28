@@ -17,8 +17,12 @@
 (defn valid-nick? [s]
   (boolean (and (string? s) (re-matches #"[A-Za-z\[\]\\`_^{|}][A-Za-z0-9\[\]\\`_^{|}-]{0,29}" s))))
 
+(defn valid-user? [s]
+  (boolean (and (string? s)
+                (re-matches #"(?:[A-Za-z0-9._-]{1,16}|device-[A-Za-z0-9_-]{1,32})" s))))
+
 (defn valid-channel? [s]
-  (boolean (and (string? s) (<= (utf8-size s) 50)
+  (boolean (and (string? s) (<= (utf8-size s) 64)
                 (re-matches #"[#&][^\x00\x07\r\n ,:]+" s))))
 
 (defn- strip-ending [s]

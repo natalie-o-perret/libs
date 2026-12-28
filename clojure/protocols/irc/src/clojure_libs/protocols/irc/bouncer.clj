@@ -1,5 +1,6 @@
 (ns clojure-libs.protocols.irc.bouncer
   (:require [clojure.string :as str]
+            [clojure-libs.protocols.irc.bouncer-state :as state]
             [clojure-libs.protocols.irc.client :as client]
             [clojure-libs.protocols.irc.history :as history]
             [clojure-libs.protocols.irc.message :as message]
@@ -21,8 +22,18 @@
 
 (def ^:private member-prefixes {\q \~ \a \& \o \@ \h \% \v \+})
 
-(defn- send-down! [runtime id msg]
-  (when-let [{:keys [peer caps nick]} (get @(:connections runtime) id)]
+(defn- delivered! [runtime key device position]
+  ;; The peer writer invokes this after flush, in queue order. A failed
+  ;; socket write cannot move a device past undelivered replay or live chat.
+  (locking (:lock runtime)
+    (when-not @(:stopped? runtime)
+      (let [cursor [key :cursors device]]
+        (when (> position (get-in @(:sessions runtime) cursor))
+          (swap! (:sessions runtime) assoc-in cursor position)
+          (state/save! runtime))))))
+
+(defn- send-down! [runtime id msg & [position]]
+  (when-let [{:keys [peer caps nick device session-key]} (get @(:connections runtime) id)]
     (when (and (or (not= "TAGMSG" (:command msg)) (caps "message-tags"))
                (if-let [cap (get notification-caps (:command msg))] (caps cap) true)
                (or (not= "INVITE" (:command msg)) (caps "invite-notify")
@@ -32,8 +43,11 @@
                  msg (if (= "JOIN" (:command msg))
                        (assoc msg :params (if (caps "extended-join")
                                             [(message/param msg 0) (get (:params msg) 1 "*") (get (:params msg) 2 "")]
-                                            [(message/param msg 0)])) msg)]
-             (transport/send! peer (router/render msg caps)))
+                                            [(message/param msg 0)])) msg)
+                 rendered (router/render msg caps)]
+             (if (and device position)
+               (transport/send! peer rendered #(delivered! runtime session-key device position))
+               (transport/send! peer rendered)))
            (catch Exception _ (transport/close-peer! peer))))))
 
 (defn- server-msg [runtime command params]
@@ -41,6 +55,10 @@
 
 (defn- numeric! [runtime id code & params]
   (send-down! runtime id (server-msg runtime code (into [(get-in @(:connections runtime) [id :nick] "*")] params))))
+
+(defn- refuse! [runtime id reason]
+  (send-down! runtime id (server-msg runtime "ERROR" [reason]))
+  (transport/drain-close! (get-in @(:connections runtime) [id :peer]) 1000))
 
 (defn- bare-nick [s] (str/replace s #"^[@+%&~]+" ""))
 (defn- remove-name [names nick]
@@ -57,14 +75,18 @@
                (-> session (assoc :prefix (:prefix msg))
                    (cond-> (= 3 (count (:params msg)))
                      (assoc :account (message/param msg 1) :realname (message/param msg 2)))
-                   (assoc-in [:channels key] {:name target :topic "" :names #{sender}}))
+                   (assoc-in [:channels key] {:name target :topic "" :names #{sender}})
+                   (assoc-in [:confirmed key] target)
+                   (update-in [:desired key] assoc :name target))
                (if (contains? (:channels session) key)
                  (update-in session [:channels key :names] conj sender) session))
-      "PART" (if own? (update session :channels dissoc key)
+      "PART" (if own? (-> session (update :channels dissoc key) (update :confirmed dissoc key)
+                          (update :desired dissoc key))
                  (if (contains? (:channels session) key)
                    (update-in session [:channels key :names] remove-name sender) session))
       "KICK" (if (= (message/casefold (message/param msg 1)) (message/casefold (:nick session)))
-               (update session :channels dissoc key)
+               (-> session (update :channels dissoc key) (update :confirmed dissoc key)
+                   (update :desired dissoc key))
                (if (contains? (:channels session) key)
                  (update-in session [:channels key :names] remove-name (message/param msg 1)) session))
       "TOPIC" (if (contains? (:channels session) key)
@@ -125,6 +147,7 @@
                                         :command "NICK" :params [(message/param msg 0)]})
                 (swap! (:connections runtime) assoc-in [id :nick] (message/param msg 0))))
             (swap! (:sessions runtime) update session-key assoc :nick (message/param msg 0) :channels {} :pending [] :initial-motd? true)
+            (when-not (= (:nick session) (message/param msg 0)) (state/save! runtime))
             (doseq [{:keys [name key]} (vals (:desired session))]
               (apply client/send-command! upstream "JOIN" (cond-> [name] key (conj key)))))
 
@@ -136,6 +159,7 @@
           (when-not (#{"CAP" "AUTHENTICATE" "PING" "PONG" "002" "003" "004" "005"
                        "900" "903" "904" "905" "906" "907"} command)
             (let [old-nick (:nick session)
+                  confirmed (:confirmed session)
                   session (track-channel session msg)
                   _ (when (or (> (count (:channels session)) (get-in runtime [:config :max-channels-per-network] 32))
                               (some #(> (count (:names %)) 4096) (vals (:channels session))))
@@ -144,35 +168,45 @@
                   pending (when (and own? (#{"PRIVMSG" "NOTICE" "TAGMSG"} command))
                             (first (filter #(echo-match? % msg) (:pending session))))
                   session (if pending (update session :pending #(vec (remove (fn [p] (= (:id p) (:id pending))) %))) session)
-                  msg (if (#{"PRIVMSG" "NOTICE"} command)
-                        (stamp-message msg) msg)]
+                  chat? (#{"PRIVMSG" "NOTICE"} command)
+                  msg (if chat? (stamp-message msg) msg)
+                  session (cond-> session chat? (update :position inc))]
               (swap! (:sessions runtime) assoc session-key session)
               (when (and (= command "NICK")
                          (= (message/casefold old-nick) (message/casefold (get-in msg [:prefix :nick] ""))))
                 (doseq [id (:downstreams session)]
                   (swap! (:connections runtime) assoc-in [id :nick] (:nick session))))
-              (when (#{"PRIVMSG" "NOTICE"} command)
+              (when chat?
                 (let [target (message/param msg 0)
                       target (if (or own? (message/valid-channel? target)) target (get-in msg [:prefix :nick]))
                       time (try (Instant/parse (get-in msg [:tags "time"])) (catch Exception _ (Instant/now)))]
                   (history/push! (:history session) {:time time :target (message/casefold target) :message msg})))
+              (when (or chat? (not= old-nick (:nick session)) (not= confirmed (:confirmed session)))
+                (state/save! runtime))
               (doseq [id (:downstreams session)
                       :let [down (get @(:connections runtime) id)]
                       :when (or (not= id (:origin pending)) ((:caps down #{}) "echo-message"))]
-                (send-down! runtime id msg)))))))))
+                (send-down! runtime id msg (when chat? (:position session)))))))))))
 
 (defn- ensure-upstream! [runtime user network]
   (let [key [user network]]
     (when-not (contains? @(:sessions runtime) key)
       (let [config (get-in runtime [:config :users user :networks network])
-            desired (into {} (map #(vector (message/casefold %) {:name %}) (:channels config)))
-            session {:nick (:nick config "clojure") :realname (:realname config "Clojure IRC")
+            store (:store runtime)
+            saved (when store (get @(:initial store) key))
+            nick (or (:nick saved) (:nick config "clojure"))
+            confirmed (or (:confirmed saved) (into {} (map #(vector (message/casefold %) %) (:channels config))))
+            desired (update-vals confirmed #(hash-map :name %))
+            session {:nick nick :confirmed confirmed :position (:position saved 0) :cursors (:cursors saved {})
+                     :realname (:realname config "Clojure IRC")
                      :account "*" :channels {} :desired desired :pending [] :initial-motd? true
                      :downstreams #{} :history (history/ring (get-in runtime [:config :history-limit] 500))}]
+        (doseq [entry (:entries saved)] (history/push! (:history session) entry))
         (swap! (:sessions runtime) assoc key session)
+        (when store (swap! (:initial store) dissoc key))
         (let [upstream (client/start! (-> config
                                           (dissoc :channels)
-                                          (assoc :auto-reconnect? true
+                                          (assoc :nick nick :auto-reconnect? true
                                                  :disable-default-caps? true
                                                  :requested-caps (vec (sort (disj capabilities "draft/chathistory")))
                                                  :on-message (fn [upstream msg]
@@ -191,28 +225,48 @@
     (doseq [chunk (partition-all 8 (sort names))]
       (numeric! runtime id "353" "=" name (str/join " " chunk)))
     (numeric! runtime id "366" name "End of NAMES"))
-  (doseq [entry (take-last (get-in runtime [:config :replay-limit] 50) (history/snapshot (:history session)))]
-    (send-down! runtime id (:message entry))))
+  (let [device (get-in @(:connections runtime) [id :device])
+        position (:position session)
+        unread (- position (get (:cursors session) device 0))
+        n (min unread (get-in runtime [:config :replay-limit] 50))
+        entries (vec (take-last n (history/snapshot (:history session))))
+        begin (- position (count entries))]
+    (doseq [[i entry] (map-indexed vector entries)]
+      (send-down! runtime id (:message entry) (+ begin i 1)))))
+
+(defn- register-device! [runtime key device]
+  (let [{:keys [downstreams cursors]} (get @(:sessions runtime) key)]
+    (cond
+      (some #(= device (get-in @(:connections runtime) [% :device])) downstreams) false
+      (contains? cursors device) true
+      (>= (count cursors) state/device-limit) false
+      :else (do (swap! (:sessions runtime) assoc-in [key :cursors device] 0)
+                (state/save! runtime)
+                true))))
 
 (defn- register! [runtime id]
-  (let [{:keys [nick user registered? cap? identity peer]} (get @(:connections runtime) id)]
+  (let [{:keys [nick user registered? cap? identity]} (get @(:connections runtime) id)]
     (when (and (not @(:stopped? runtime)) nick user (not registered?) (not cap?))
       (if-not identity
-        (do (numeric! runtime id "464" "Bouncer authentication required") (transport/close-peer! peer))
+        (do (numeric! runtime id "464" "Bouncer authentication required") (refuse! runtime id "Authentication required"))
         (let [[account network] identity
               key (ensure-upstream! runtime account network)
-              session (get @(:sessions runtime) key)]
-          (swap! (:connections runtime) update id assoc :registered? true :session-key key :nick (:nick session))
-          (swap! (:sessions runtime) update-in [key :downstreams] conj id)
-          (numeric! runtime id "001" (str "Connected to " network " through the bouncer"))
-          (numeric! runtime id "376" "End of MOTD")
-          (replay! runtime id session))))))
+              device (when (str/starts-with? user "device-") (subs user 7))]
+          (if (and device (not (register-device! runtime key device)))
+            (refuse! runtime id "Invalid, active or unavailable device")
+            (let [session (get @(:sessions runtime) key)]
+              (swap! (:connections runtime) update id assoc :registered? true :session-key key
+                     :device device :nick (:nick session))
+              (swap! (:sessions runtime) update-in [key :downstreams] conj id)
+              (numeric! runtime id "001" (str "Connected to " network " through the bouncer"))
+              (numeric! runtime id "376" "End of MOTD")
+              (replay! runtime id session))))))))
 
 (defn- authenticate! [runtime id value]
   (let [down (get @(:connections runtime) id)]
     (if (or (:registered? down)
             (not (or (get-in down [:peer :tls?]) (get-in runtime [:config :allow-insecure-auth?]))))
-      (do (numeric! runtime id "464" "Authentication unavailable") (transport/close-peer! (:peer down)))
+      (do (numeric! runtime id "464" "Authentication unavailable") (refuse! runtime id "Authentication unavailable"))
       (let [[identity password] (str/split value #":" 2)
             [account network extra] (str/split identity #"/" -1)
             account (message/lower-case account)
@@ -222,7 +276,7 @@
                         (contains? (:networks user) network))]
         (if valid?
           (swap! (:connections runtime) assoc-in [id :identity] [account network])
-          (do (numeric! runtime id "464" "Invalid bouncer credentials") (transport/close-peer! (:peer down))))))))
+          (do (numeric! runtime id "464" "Invalid bouncer credentials") (refuse! runtime id "Invalid bouncer credentials")))))))
 
 (defn- cap! [runtime id msg]
   (let [down (get @(:connections runtime) id) target (:nick down "*")
@@ -251,7 +305,7 @@
   (let [down (get @(:connections runtime) id) key (:session-key down)
         session (get @(:sessions runtime) key) upstream (:client session)]
     (if-not (= :registered (:status @(:state upstream)))
-      (numeric! runtime id "263" (:command msg) "Upstream is reconnecting")
+      (numeric! runtime id "263" (:command msg) "Upstream offline, reconnecting")
       (try
         (let [msg (cond-> (dissoc msg :prefix :tags)
                     (and ((:caps down) "message-tags") (contains? (:caps @(:state upstream)) "message-tags"))
@@ -354,11 +408,15 @@
                 (case (:command msg)
                   "CAP" (cap! runtime id msg)
                   "PASS" (authenticate! runtime id (message/param msg 0))
-                  "USER" (if (:registered? down) (numeric! runtime id "462" "Already registered")
-                             (if (and (= 4 (count (:params msg)))
-                                      (re-matches #"[A-Za-z0-9._-]{1,16}" (message/param msg 0)))
-                               (swap! (:connections runtime) assoc-in [id :user] (message/param msg 0))
-                               (throw (ex-info "Invalid USER" {}))))
+                  "USER" (let [user (message/param msg 0)]
+                           (cond
+                             (:registered? down) (numeric! runtime id "462" "Already registered")
+                             (and (= 4 (count (:params msg)))
+                                  (if (str/starts-with? user "device-")
+                                    (state/device-id? (subs user 7))
+                                    (re-matches #"[A-Za-z0-9._-]{1,16}" user)))
+                             (swap! (:connections runtime) assoc-in [id :user] user)
+                             :else (refuse! runtime id "Invalid USER")))
                   "NICK" (if-not (message/valid-nick? (message/param msg 0))
                            (numeric! runtime id "432" (message/param msg 0) "Invalid nickname")
                            (if (:registered? down) (forward! runtime id msg)
@@ -366,16 +424,17 @@
                   "PING" (send-down! runtime id (server-msg runtime "PONG" [(message/param msg 0)]))
                   "PONG" nil
                   "AUTHENTICATE" (numeric! runtime id "462" "Use the configured upstream credentials")
-                  "QUIT" (transport/close-peer! peer)
+                  ;; Never wait for the remote TLS close_notify under the delivery lock.
+                  ("QUIT" "DETACH") (transport/drain-close! peer 1000)
                   "CHATHISTORY" (if (:registered? down) (chathistory! runtime id msg) (numeric! runtime id "451" "Register first"))
                   (cond
                     (not (:registered? down)) (numeric! runtime id "451" "Register first")
                     :else (forward! runtime id msg)))
-                (when-not @(:closed? peer) (register! runtime id))))
-            (when-not @(:closed? peer) (recur)))))
+                (when-not (or @(:closed? peer) @(:draining? peer)) (register! runtime id))))
+            (when-not (or @(:closed? peer) @(:draining? peer)) (recur)))))
       (catch Exception _)
       (finally
-        (transport/close-peer! peer)
+        (when-not @(:draining? peer) (transport/close-peer! peer))
         (locking (:lock runtime)
           (when-let [key (get-in @(:connections runtime) [id :session-key])]
             (swap! (:sessions runtime) update-in [key :downstreams] disj id))
@@ -408,7 +467,9 @@
         runtime {:config options :users users :sessions (atom {}) :connections (atom {}) :stopped? (atom false)
                  :lock (Object.) :dummy-password-hash (sasl/password-hash (str (java.util.UUID/randomUUID))
                                                                           (Long/parseLong (subs hash 4 6)))}
-        listener (transport/listen! options #(downstream! runtime %))
+        runtime (assoc runtime :store (state/open! options))
+        listener (try (transport/listen! options #(downstream! runtime %))
+                      (catch Throwable e (state/close! (:store runtime)) (throw e)))
         bouncer (merge listener runtime)]
     (try
       (locking (:lock runtime)
@@ -426,7 +487,9 @@
   (let [clients (locking (:lock bouncer)
                   (reset! (:stopped? bouncer) true)
                   (mapv :client (vals @(:sessions bouncer))))]
-    (transport/stop! bouncer)
-    (doseq [upstream clients] (client/close! upstream))
-    (when-not (transport/wait-empty! bouncer 5000) (throw (ex-info "Bouncer sessions did not stop" {})))
-    :stopped))
+    (try
+      (transport/stop! bouncer)
+      (doseq [upstream clients] (client/close! upstream))
+      (when-not (transport/wait-empty! bouncer 5000) (throw (ex-info "Bouncer sessions did not stop" {})))
+      :stopped
+      (finally (state/close! (:store bouncer))))))

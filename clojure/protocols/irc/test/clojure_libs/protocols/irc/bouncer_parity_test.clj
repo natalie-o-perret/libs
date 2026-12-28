@@ -196,3 +196,70 @@
       (is (contains? (get-in @(:connections runtime) ["pending" :caps]) "cap-notify"))
       (#'bouncer/cap! runtime "pending" (message/message "CAP" "end"))
       (is (false? (get-in @(:connections runtime) ["pending" :cap?]))))))
+
+(defn- private-messages [c]
+  (mapv message/trailing (filter (support/command? "PRIVMSG") (barrier! c))))
+
+(deftest durable-labels-track-socket-delivery-in-arrival-order
+  (let [dir (support/temp-dir) path (str (.resolve dir "history.edn"))
+        network (fake-network)
+        options {:allow-insecure-auth? true :state-file path :history-limit 2
+                 :users {"alice" {:password-hash (sasl/password-hash "secret" 4)
+                                  :networks {"net" {:port (:port network) :nick "alice" :auto-connect? true}}}}}
+        clients (atom [])
+        connect (fn [bnc label]
+                  (let [c (attach! bnc {:user (str "device-" label)})] (swap! clients conj c) c))
+        send! (fn [body]
+                (transport/send! (last @(:accepted network))
+                                 {:prefix {:nick "sender"} :command "PRIVMSG" :params ["alice" body]
+                                  :tags {"time" "2026-01-01T00:00:00Z" "msgid" "identical"}}))]
+    (try
+      (let [bnc (bouncer/start! options)]
+        (try
+          (upstream-ready! bnc)
+          (is (thrown? Exception (bouncer/start! options)))
+          (let [desk (connect bnc "Desk_1") phone (connect bnc "desk_1")]
+            (is (thrown? Exception (attach! bnc {:user "device-Desk_1" :password "ALICE/net:secret"})))
+            (is (thrown? Exception (attach! bnc {:user "device-bad.id"})))
+            (client/send-command! desk "JOIN" "#room" "private-key")
+            (support/take-message! desk (support/command? "JOIN"))
+            (send! "seen")
+            (support/take-message! phone (support/text? "seen"))
+            (barrier! phone)
+            (client/close! phone)
+            (is (support/eventually #(= 1 (count @(:connections bnc)))))
+            (send! "missed")
+            (send! "missed")
+            (upstream-ready! bnc)
+            (is (= ["seen" "missed" "missed"] (private-messages desk)))
+            (is (not (str/includes? (slurp path) "private-key"))))
+          (finally (bouncer/stop! bnc))))
+      (reset! (:events network) [])
+      (let [bnc (bouncer/start! options)]
+        (try
+          (upstream-ready! bnc)
+          (is (support/eventually #(some (fn [m] (and (= "JOIN" (:command m)) (= ["#room"] (:params m))))
+                                         @(:events network))))
+          (let [desk (connect bnc "Desk_1") phone (connect bnc "desk_1")]
+            (is (= [] (private-messages desk)))
+            (is (= ["missed" "missed"] (private-messages phone)))
+            (client/close! phone)
+            (is (support/eventually #(= 1 (count @(:connections bnc)))))
+            (is (= [] (private-messages (connect bnc "desk_1"))))
+            (is (= ["missed" "missed"] (private-messages (connect bnc (apply str (repeat 32 "x")))))))
+          (finally (bouncer/stop! bnc))))
+      (spit path "{:version 1 :sessions")
+      (is (thrown? Exception (bouncer/start! options)))
+      (finally
+        (doseq [c @clients] (client/close! c))
+        (transport/stop! network)
+        (support/delete-temp! dir)))))
+
+(deftest device-registry-is-bounded-per-account-and-network
+  (let [key ["alice" "net"]
+        runtime {:sessions (atom {key {:cursors {}}}) :connections (atom {})}]
+    (dotimes [i 64] (is (#'bouncer/register-device! runtime key (str "d" i))))
+    (is (not (#'bouncer/register-device! runtime key "overflow")))
+    (is (#'bouncer/register-device! runtime key "d0"))
+    (is (#'bouncer/register-device! runtime ["bob" "net"] "d0"))
+    (is (#'bouncer/register-device! runtime ["alice" "other"] "d0"))))

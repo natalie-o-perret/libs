@@ -6,6 +6,7 @@
             [clojure-libs.protocols.irc.dcc :as dcc]
             [clojure-libs.protocols.irc.message :as message]
             [clojure-libs.protocols.irc.server :as server]
+            [clojure-libs.protocols.irc.transport :as transport]
             [clojure-libs.protocols.irc.xdcc :as xdcc]))
 
 (defn download! [configuration]
@@ -51,13 +52,47 @@
               (recur packs session)))))
       (finally (dcc/close! manager) (client/close! c)))))
 
+(defn- console! [{:keys [client]}]
+  (when-not client (throw (ex-info "Missing client configuration" {})))
+  (let [c (client/start! client)
+        finished (promise)]
+    (try
+      (client/await-ready! c (get-in c [:config :registration-timeout-ms]))
+      (transport/thread!
+       "irc-console-input"
+       (fn []
+         (try
+           (loop []
+             (let [line (or (read-line) "QUIT")
+                   msg (message/parse line)]
+               (client/send! c msg)
+               (if (= "QUIT" (:command msg))
+                 (when-let [peer (:peer @(:state c))]
+                   (transport/drain-close! peer 1000)
+                   (deref (:closed peer) 1500 nil))
+                 (recur))))
+           (deliver finished :done)
+           (catch Exception e (deliver finished e)))))
+      (loop []
+        (if-let [msg (client/receive! c 100)]
+          (do
+            ;; Never send terminal escape sequences from the network to the console.
+            (println (str/replace (message/format msg) #"[\p{Cntrl}\u0080-\u009f]" ""))
+            (flush)
+            (recur))
+          (cond
+            (realized? finished) (when (instance? Throwable @finished) (throw @finished))
+            (not (realized? (:done c))) (recur))))
+      (finally (client/close! c)))))
+
 (defn -main [& [command path & extra]]
-  (when (or extra (not (#{"ircd" "ircb" "ircx"} command))
+  (when (or extra (not (#{"irc" "ircd" "ircb" "ircx"} command))
             (and (not= command "ircd") (nil? path)))
-    (throw (ex-info "Usage: clojure -M:ircd [config.edn|config.toml], -M:ircb config, or -M:ircx config" {})))
+    (throw (ex-info "Usage: clojure -M:irc config, -M:ircd [config.edn|config.toml], -M:ircb config, or -M:ircx config" {})))
   (let [configuration (if path (config/load-config path) {:server {:bind "127.0.0.1" :port 6667}})]
-    (if (= command "ircx")
-      (prn (download! configuration))
+    (case command
+      "irc" (console! configuration)
+      "ircx" (prn (download! configuration))
       (let [options (get configuration (if (= command "ircd") :server :bouncer))
             _ (when-not options (throw (ex-info "Missing requested service configuration" {})))
             service ((if (= command "ircd") server/start! bouncer/start!) options)

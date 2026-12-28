@@ -13,6 +13,15 @@
            [java.time Instant]
            [java.util Locale]))
 
+(deftest device-and-channel-byte-limits
+  (let [device (str "device-" (apply str (repeat 32 "a")))
+        channel (str "#x" (apply str (repeat 31 "é")))]
+    (is (message/valid-user? device))
+    (is (not (message/valid-user? (str device "z"))))
+    (is (not (message/valid-user? (apply str (repeat 17 "a")))))
+    (is (message/valid-channel? channel))
+    (is (not (message/valid-channel? (str channel "x"))))))
+
 (deftest source-message-regressions
   (doseq [[raw command params prefix]
           [["PING :irc.example.com" "PING" ["irc.example.com"] nil]

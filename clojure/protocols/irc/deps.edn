@@ -6,6 +6,7 @@
         org.tomlj/tomlj {:mvn/version "1.1.1"}}
  :aliases {:test {:extra-paths ["test" "../../dev"]
                   :main-opts ["-m" "test-runner" "test"]}
+           :irc {:main-opts ["-m" "clojure-libs.protocols.irc.cli" "irc"]}
            :ircd {:main-opts ["-m" "clojure-libs.protocols.irc.cli" "ircd"]}
            :ircb {:main-opts ["-m" "clojure-libs.protocols.irc.cli" "ircb"]}
            :ircx {:main-opts ["-m" "clojure-libs.protocols.irc.cli" "ircx"]}}}

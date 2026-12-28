@@ -225,7 +225,7 @@
                        :realname "Clojure IRC" :connect-timeout-ms 10000 :registration-timeout-ms 10000
                        :read-timeout-ms 180000 :reconnect-delay-ms 1000 :queue-size 256} options)
         _ (when-not (and (message/valid-nick? (:nick config))
-                         (re-matches #"[A-Za-z0-9._-]{1,16}" (:user config))
+                         (message/valid-user? (:user config))
                          (<= 1 (:port config) 65535)
                          (<= 1 (:queue-size config) 10000)
                          (every? #(<= 1 % Integer/MAX_VALUE)
