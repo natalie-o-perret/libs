@@ -2,6 +2,8 @@
 name: Go API docs
 
 "on":
+  repository_dispatch:
+    types: [dependabot-go-api-docs]
   push:
     branches: [main]
     paths:

@@ -1,6 +1,8 @@
 name: Roc
 
 "on":
+  repository_dispatch:
+    types: [dependabot-roc]
   push:
     branches: [main]
     paths:
