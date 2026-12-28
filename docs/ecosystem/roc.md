@@ -6,6 +6,8 @@ Where the survey found no verified Roc equivalent, the reference is a tool or li
 
 [All languages](README.md) · [Measured cases](measurements.md)
 
+[Benchmark results by component](../../benchmarks/results/roc.md)
+
 ## [api-docs](../../roc/api-docs/)
 
 Both functions return HTML. The browser runs the selected renderer, and a platform such as [basic-webserver](https://github.com/roc-lang/basic-webserver) can serve the page and specification.

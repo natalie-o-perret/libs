@@ -1,0 +1,40 @@
+# Do not manually edit this file, it is managed by Gleam.
+#
+# This file locks the dependency versions used, to make your build
+# deterministic and to prevent unexpected versions from being included
+# in your application.
+#
+# You should check this file into your source control repository.
+
+packages = [
+  { name = "beencode", version = "1.0.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "beencode", source = "hex", outer_checksum = "13EC0B3B4A7C4D931E6488CC5002BC20CB497E6412BD6C80E50FCBBC1A007041" },
+  { name = "esqlite", version = "0.10.0", build_tools = ["rebar3"], requirements = [], otp_app = "esqlite", source = "hex", outer_checksum = "ED19577AC6A75A7E431F84907E14A1F045850CE11D17D0386D46436773E61516" },
+  { name = "gleam_data", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib", "gleam_time", "glqr", "tom", "yamerl"], source = "local", path = "../../gleam/gleam-data" },
+  { name = "gleam_ftp", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "tom"], source = "local", path = "../../gleam/gleam-protocols/ftp" },
+  { name = "gleam_irc", version = "0.1.0", build_tools = ["gleam"], requirements = ["esqlite", "gleam_stdlib", "tom"], source = "local", path = "../../gleam/gleam-protocols/irc" },
+  { name = "gleam_json", version = "3.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleam_json", source = "hex", outer_checksum = "44FDAA8847BE8FC48CA7A1C089706BD54BADCC4C45B237A992EDDF9F2CDB2836" },
+  { name = "gleam_sftp", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], source = "local", path = "../../gleam/gleam-protocols/sftp" },
+  { name = "gleam_sql", version = "0.1.0", build_tools = ["gleam"], requirements = ["esqlite", "gleam_stdlib"], source = "local", path = "../../gleam/gleam-sql" },
+  { name = "gleam_stdlib", version = "1.3.2", build_tools = ["gleam"], requirements = [], otp_app = "gleam_stdlib", source = "hex", outer_checksum = "04442C1CCACFAB10349D5CC4FCA0CE6BEF23234731499BE2E24FDDFD0F9DFAF3" },
+  { name = "gleam_time", version = "1.13.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "gleam_time", source = "hex", outer_checksum = "B8031EB33FFCD6B4C5CCD7A216F6692F618CCE2022CD88B6D6D6A0F7A1CD579F" },
+  { name = "gleam_torrent", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], source = "local", path = "../../gleam/gleam-protocols/torrent" },
+  { name = "glqr", version = "1.2.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "glqr", source = "hex", outer_checksum = "CA26F098C1B64EA4AD9548CB03752663A381E3C1FED2C4A6EF24270DD8D9D83B" },
+  { name = "irc_parser", version = "0.1.0", build_tools = ["rebar3"], requirements = [], otp_app = "irc_parser", source = "hex", outer_checksum = "CE2F16E52EA3C46214EC1D429CFF8FFD6C65FBCE7D6E56627826A9EEDD4BD2F5" },
+  { name = "tom", version = "2.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "gleam_time"], otp_app = "tom", source = "hex", outer_checksum = "DCF04CB7AB35D58CFC598C66EA2E1816D160759802C89B2BA6238780D59BC256" },
+  { name = "yamerl", version = "0.10.0", build_tools = ["rebar3"], requirements = [], otp_app = "yamerl", source = "hex", outer_checksum = "346ADB2963F1051DC837A2364E4ACF6EB7D80097C0F53CBDC3046EC8EC4B4E6E" },
+]
+
+[requirements]
+beencode = { version = "== 1.0.0" }
+esqlite = { version = "== 0.10.0" }
+gleam_data = { path = "../../gleam/gleam-data" }
+gleam_ftp = { path = "../../gleam/gleam-protocols/ftp" }
+gleam_irc = { path = "../../gleam/gleam-protocols/irc" }
+gleam_sftp = { path = "../../gleam/gleam-protocols/sftp" }
+gleam_sql = { path = "../../gleam/gleam-sql" }
+gleam_stdlib = { version = ">= 1.3.2 and < 2.0.0" }
+gleam_torrent = { path = "../../gleam/gleam-protocols/torrent" }
+glqr = { version = "== 1.2.0" }
+irc_parser = { version = "== 0.1.0" }
+tom = { version = "== 2.1.0" }
+yamerl = { version = "== 0.10.0" }

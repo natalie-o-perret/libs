@@ -2,8 +2,9 @@
 
 Choose a task to see what the local API adds, which alternative to consider,
 where that alternative fits better, and the source or test for each claim.
-[Reproduce the two direct comparisons](measurements.md) for ZIP handling
-in all five languages and parallel mapping in Go.
+[Run the benchmarks](../../benchmarks/README.md) for a measured operation
+per component or inspect [the effect of code changes](../../benchmarks/changes.md).
+The [earlier ZIP and Go parallel map experiments](measurements.md) use different fixtures.
 
 ## Find a library
 

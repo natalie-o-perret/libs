@@ -11,6 +11,7 @@ name: Automation
       - '.github/workflows/**'
       - '.github/scripts/*dependabot*.py'
       - 'docs/ecosystem/**'
+      - 'benchmarks/**'
 
 permissions:
   contents: read
@@ -25,6 +26,10 @@ jobs:
           persist-credentials: false
       - name: Check ecosystem comparison coverage and evidence
         run: python3 docs/ecosystem/check.py
+      - name: Check benchmark coverage, samples and generated tables
+        run: |
+          python3 -B benchmarks/test_report.py
+          python3 -B benchmarks/report.py --check
       - name: Check the merge policy and workflow coverage
         run: /usr/bin/python3 -B -m unittest discover -s .github/scripts -p 'test_dependabot*.py' -v
       - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0

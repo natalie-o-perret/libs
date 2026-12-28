@@ -1,0 +1,19 @@
+name = "gleam_bench"
+version = "0.1.0"
+target = "erlang"
+gleam = ">= 1.19.0"
+
+[dependencies]
+gleam_stdlib = ">= 1.3.2 and < 2.0.0"
+gleam_data = { path = "../../gleam/gleam-data" }
+gleam_sql = { path = "../../gleam/gleam-sql" }
+gleam_ftp = { path = "../../gleam/gleam-protocols/ftp" }
+gleam_irc = { path = "../../gleam/gleam-protocols/irc" }
+gleam_sftp = { path = "../../gleam/gleam-protocols/sftp" }
+gleam_torrent = { path = "../../gleam/gleam-protocols/torrent" }
+irc_parser = "== 0.1.0"
+beencode = "== 1.0.0"
+esqlite = "== 0.10.0"
+tom = "== 2.1.0"
+glqr = "== 1.2.0"
+yamerl = "== 0.10.0"

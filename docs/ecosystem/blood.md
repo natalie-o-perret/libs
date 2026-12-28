@@ -6,6 +6,8 @@ Where the catalogue had no direct match, the tables use a host tool or another l
 
 [All languages](README.md) · [Measured cases](measurements.md)
 
+[Benchmark results by component](../../benchmarks/results/blood.md)
+
 ## [data](../../blood/data/)
 
 | Component | Ecosystem reference | Where libs helps | Where the alternative fits | Evidence |

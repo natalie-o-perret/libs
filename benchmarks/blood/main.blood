@@ -1,0 +1,184 @@
+namespace compare
+
+priv struct Row { id: i64 }
+impl typed_sql.scan.Mapper for Row {
+    fn empty() -> Row { Row { id: 0 } }
+    fn bind(mut dest: Row, name: str, value: sql.Val) fails { sql.Error } {
+        if name == "id" { dest.id = sql.FromVal.from_val(value)? }
+    }
+}
+
+priv struct Twice {}
+impl functionalish.pseq.Transform<i64, i64> for Twice {
+    fn transform(s: Self, n: i64) -> i64 { n * 2 }
+}
+
+pub fn main() -> u8 fails { sql.Error } {
+    provide { std.sys.Host, std.tasks.PoolTasks, data.barcode.ZXing, sql.sqlite.Memory } {
+        let args = std.os.args()
+        if args.len() != 3 { return 2 }
+        let count: u64 = std.num.parse_u64(args[2]) ?? 0
+        let id: u64 = std.num.parse_u64(args[0]) ?? 0
+        let result = run(id, args[1])
+        if count == 0 || result == "ERROR" { return 1 }
+        let total = 0u64
+        let start = std.sys.Clock.now()
+        for i in 0..count {
+            let value = run(id.black_box(), args[1])
+            total += value.len().black_box()
+        }
+        let elapsed = std.sys.Clock.now() - start
+        if total != result.len() * count { return 1 }
+        let out: Option<()> = try std.sys.Stdio.write_out(std.bytes.of_str("$elapsed\n$result"))
+        if out.is_some() { 0 } else { 1 }
+    }
+}
+
+priv fn check_page(html: str) -> str {
+    if html.contains("A &amp; B") && html.contains("/openapi.json") { "1" } else { "0" }
+}
+
+@inline(never)
+priv fn run(id: u64, s: str) -> str needs { std.sys.Clock, std.sys.Random, std.tasks.Tasks, data.barcode.ZXing, sql.Db } {
+    let output: Option<str> = try {
+        match id {
+            1 => data.json.encode(data.json.decode(s)?)?,
+            2 => data.json.encode(data.jsonc.decode(s)?)?,
+            3 => data.json.encode(data.toml.decode(s)?)?,
+            4 => data.json.encode(data.yaml.decode(s)?)?,
+            5 => data.xml.format(s)?,
+            6 => data.base64.encode(std.bytes.of_str(s)),
+            7 => data.json.encode(data.path.get(data.json.decode(r#"{"a/b":["hit"]}"#)?, s)?)?,
+            8 => {
+                let n = data.walk.run(data.json.decode(s)?, [], 0u64, { _, _, state => state + 1 })?
+                "$n"
+            },
+            9 => data.json.encode(data.query.select(data.json.decode(r#"{"body":["hit"]}"#)?, s)?)?,
+            10 => {
+                let schema = data.json.decode(s)?
+                data.json.encode(data.schema_example.request(schema, schema)?)?
+            },
+            11 => data.pretty.tree(data.json.decode(s)?)?,
+            12 => data.json_highlight.render(s, false)?,
+            13 => {
+                let input = data.json.decode(s)?
+                let masked = anonymize.identifiers(input)?
+                if masked != input { "changed" } else { "unchanged" }
+            },
+            14 => data.barcode.decode(data.barcode.encode(s, .QRCode, 160, 160)?)?.text,
+            15 => {
+                let image = data.barcode.encode(s, .QRCode, 160, 160)?
+                if image.width >= 160 && image.height >= 160 { "1" } else { "0" }
+            },
+            21 => {
+                let row = typed_sql.scan.decode<Row>(["id"], sql.Record { vals: [sql.int(std.num.parse_i64(s)?)] })?
+                "${row.id}"
+            },
+            22 => {
+                let .Some(row) = typed_sql.query.query_one<Row>(s, [])? else { return "ERROR" }
+                "${row.id}"
+            },
+            23 => {
+                let v = sql.tx(|mut tx: sql.Tx| -> i64 {
+                    provide { sql.InTx(tx.id()) } {
+                        let .Some(row) = typed_sql.query.query_one<Row>(s, [])? else { fail sql.Error.NotFound }
+                        row.id
+                    }
+                })?
+                "$v"
+            },
+            24 => {
+                let a: Option<i64> = .Some(std.num.parse_i64(s)?)
+                let b: Option<i64> = .Some(1)
+                let .Some((x,y)) = functionalish.option.zip(move a, move b) else { return "ERROR" }
+                "${x+y}"
+            },
+            25 => {
+                let inputs: Vec<Result<i64, Vec<str>>> = [.Err([s.clone()]), .Ok(2), .Err(["last"])]
+                let .Err(errors) = functionalish.validation.sequence(move inputs) else { return "ERROR" }
+                std.text.join(errors, ",")
+            },
+            26 => {
+                let xs: Vec<i64> = [std.num.parse_i64(s)?, 2, 3, 4]
+                std.json.encode(functionalish.vec.scan(xs, 0i64) { sum, n => sum + n })
+            },
+            27 => {
+                let pairs: Vec<(str, i64)> = [(s.clone(), 1), ("b", 2), (s.clone(), 3)]
+                std.text.join(functionalish.kv.keys(pairs), ",")
+            },
+            28 => {
+                let source = functionalish.seq.range_step(1, std.num.parse_i64(s)?, 1)
+                let taken = functionalish.seq.take(move source, 8)
+                let result: Vec<i64> = functionalish.seq.to_vec(move taken)
+                std.json.encode(result)
+            },
+            29 => {
+                let xs: Vec<i64> = [std.num.parse_i64(s)?, 2, 3, 4, 5, 6, 7, 8]
+                let ys: Vec<i64> = functionalish.pseq.map_with_workers(xs, functionalish.pseq.with_workers(2), Twice {})
+                std.json.encode(ys)
+            },
+            30 => {
+                let source: functionalish.taskseq.From<std.Range, str> = functionalish.taskseq.from_iter(std.iter.range(0, std.num.parse_u64(s)?))
+                let (values, errors) = functionalish.taskseq.to_vec(move source)
+                if !errors.is_empty() { return "ERROR" }
+                std.json.encode(values)
+            },
+            31 => check_page(api_docs.scalar_page(api_docs.scalar.Options { title: s.clone() })?),
+            32 => check_page(api_docs.swagger_page(api_docs.swagger.Options { title: s.clone() })?),
+            33 => data.json.encode(api_docs.Schema.string().with("description", api_docs.json.text(s))?.value())?,
+            34 => {
+                let input = api_docs.Input { query: data.json.decode(s)?, path: .Null, headers: .Null, body: .Null }
+                input.parameter<str>(.Query, "name")?
+            },
+            35 => "${tui.keys.feed(.Ready, std.bytes.of_str(s)).keys.len()}",
+            36 => tui.editor.update(tui.editor.empty(), .Text(s.clone())).text,
+            37 => std.text.join(tui.screen.frame(tui.screen.Size { width: 4, height: 2 }, [s.clone(),s.clone()], .Hidden)?.rows(), "\n"),
+            38 => http_helpers.form.encode([("name", s.clone()), ("n","42")]),
+            39 => "${http_helpers.retry.delay([("Retry-After", s.clone())],1,60000,0)}",
+            40 => std.text.join(http_helpers.parameters.cookies("tag", true, .Array([s.clone(),"two"]))?, "&"),
+            41 => "${mail.smtp.read(std.bytes.of_str(s))?.reply.code}",
+            42 => mail.pop3.read(std.bytes.of_str(s))?.reply.text,
+            43 => "${mail.message.read(std.bytes.of_str(s))?.headers.len()}",
+            44 => "${ftp.read(std.bytes.of_str(s))?.reply.code}",
+            45 => ftp.client.quoted_path(s)?,
+            48 => ftp.store.resolve("/home", s)?,
+            49 => data.base64.encode(sftp.encode(sftp.Packet { kind: 103, payload: std.bytes.of_str(s) })?),
+            50 => {
+                let client = sftp.Client.new()
+                client.negotiate(sftp.encode_version(sftp.Version {}, 2)?)?
+                let req = client.prepare(.Stat(std.bytes.of_str(s)))?
+                data.base64.encode(sftp.encode_request(req)?.payload)
+            },
+            51 => std.text.from_utf8(sftp.confined_path(std.bytes.of_str(s))?)?,
+            52 => std.text.from_utf8(torrent.bencode.encode(torrent.bencode.decode(std.bytes.of_str(s))?)?)?,
+            53 => "${torrent.tracker.read(std.bytes.of_str(s))?.interval}",
+            54 => "${torrent.bitfield.read(std.bytes.of_str(s), s.len()*8)?.count()}",
+            55 => {
+                let hash: [u8; 20] = [169,153,62,54,71,6,129,106,186,62,37,113,120,80,194,108,156,208,216,157]
+                let state = torrent.piece.State.new(0, hash, s.len())?
+                state.store(0, std.bytes.of_str(s))?
+                if std.text.from_utf8(state.verify()?)? == s { "1" } else { "0" }
+            },
+            56 => { torrent.cli.validate_part(s)?; s.clone() },
+            57 => irc.format(irc.parse(s)?),
+            58 => std.text.join(irc.client.start(irc.client.Config { nick: s.clone(), user:"user",real_name:"Real Name" })?.send, "\n"),
+            59 => {
+                let decoder = irc.transport.Decoder {}
+                std.text.join(decoder.feed(std.bytes.of_str(s))?, "\n")
+            },
+            60 => data.base64.encode(irc.sasl.plain("", "guest", s)?),
+            61 => irc.server.receive(irc.server.start("local")?, s)?.state.user,
+            62 => std.text.join(irc.bouncer.start(irc.client.Config { nick: s.clone(), user:"user",real_name:"Real Name" }, "local", 50)?.upstream, "\n"),
+            63 => {
+                let msg = irc.parse(s)?
+                let entries: Vec<irc.history.Entry> = []
+                for i in 0..32 { entries.push(irc.history.Entry { time:"2026-09-01T00:00:00.000Z", msg:msg.clone() }) }
+                "${irc.history.select(entries, "LATEST", ["*"], 5)?.entries.len()}"
+            },
+            64 => irc.ctcp.decode(s)?.args,
+            65 => irc.xdcc.request(std.num.parse_u64(s)?),
+            _ => "ERROR",
+        }
+    }
+    output.unwrap_or("ERROR")
+}

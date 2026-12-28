@@ -11,6 +11,8 @@ For typed SQLite cursors and protocol tests the local APIs can save glue
 code. For a full torrent client or a live media pipeline, use the larger
 specialised projects. See [how to read the comparisons](README.md).
 
+[Benchmark results by component](../../benchmarks/results/gleam.md)
+
 ## [gleam-data](../../gleam/gleam-data/)
 
 | Component | Ecosystem reference | Where libs helps | Where the alternative fits | Evidence |

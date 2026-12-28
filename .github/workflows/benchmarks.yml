@@ -1,0 +1,148 @@
+name: Ecosystem benchmarks
+
+"on":
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'benchmarks/**'
+      - '.github/workflows/benchmarks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Measure ${{ matrix.language }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [blood, clojure, gleam, go, roc]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install codecs and native build tools
+        env:
+          lang: ${{ matrix.language }}
+        run: |
+          packages=(ffmpeg libarchive-dev libarchive-tools gzip openssl)
+          case "$lang" in
+            blood) packages+=(clang lld libc6-dev libssl-dev libsqlite3-dev cmake ninja-build g++ python3-venv) ;;
+            gleam) packages+=(openssh-client libsqlite3-dev) ;;
+            roc) packages+=(musl-tools zstd python3-venv) ;;
+          esac
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+
+      - name: Install Python comparison libraries
+        if: matrix.language == 'blood' || matrix.language == 'roc'
+        run: |
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -r benchmarks/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install Blood and build its pinned ZXing dependency
+        if: matrix.language == 'blood'
+        env:
+          BLOOD_VERSION: 0.0.19
+          BLOOD_SHA256: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+          ZXING_REVISION: 287c85df6f961c8efbfb5ffd736cd9457b8b890e
+          ZXING_SHA256: 930380ac6654c5fc8c4e159f64c3349bda4c2c6b37b65ae66672f7e1f0f6dd9a
+        run: |
+          file="$RUNNER_TEMP/blood-sdk.tar.gz"
+          curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz" -o "$file"
+          echo "$BLOOD_SHA256  $file" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/blood"
+          tar -xzf "$file" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+          file="$RUNNER_TEMP/zxing-src.tar.gz"
+          curl -fsSL --retry 3 "https://api.github.com/repos/zxing-cpp/zxing-cpp/tarball/$ZXING_REVISION" -o "$file"
+          echo "$ZXING_SHA256  $file" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/zxing-src"
+          tar -xzf "$file" -C "$RUNNER_TEMP/zxing-src" --strip-components=1
+          prefix="$RUNNER_TEMP/toolchain"
+          cmake -S "$RUNNER_TEMP/zxing-src" -B "$RUNNER_TEMP/zxing-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix/zxing" \
+            -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON -DZXING_C_API=ON \
+            -DZXING_WRITERS=OLD -DZXING_EXAMPLES=OFF -DZXING_UNIT_TESTS=OFF -DZXING_BLACKBOX_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/zxing-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/zxing-build"
+          install -m 755 .github/scripts/blood-native-cc.sh "$prefix/blood-cc"
+          {
+            echo "BLOOD_CC=$prefix/blood-cc"
+            echo "CPATH=$prefix/zxing/include"
+            echo "LIBRARY_PATH=$prefix/zxing/lib"
+            echo "LD_LIBRARY_PATH=$prefix/zxing/lib"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        if: matrix.language == 'clojure'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: DeLaGuardo/setup-clojure@3fe9b3ae632c6758d0b7757b0838606ef4287b08
+        if: matrix.language == 'clojure'
+        with:
+          cli: 1.12.5.1664
+      - name: Fetch Maven dependencies before starting the timer
+        if: matrix.language == 'clojure'
+        working-directory: benchmarks/clojure
+        run: |
+          for delay in 10 30 60; do
+            if clojure -P -M; then exit 0; fi
+            sleep "$delay"
+          done
+          clojure -P -M
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        if: matrix.language == 'gleam'
+        with:
+          otp-version: '29'
+          gleam-version: '1.19.0'
+          rebar3-version: '3.27.0'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        if: matrix.language == 'go'
+        with:
+          go-version-file: benchmarks/go/go.mod
+          cache-dependency-path: |
+            benchmarks/go/go.sum
+            go/data/go.sum
+      - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55
+        if: matrix.language == 'roc'
+        with:
+          version: 0.1.0
+          cache-key-suffix: x64musl
+      - name: Install the pinned Rust toolchain for native Roc TLS
+        if: matrix.language == 'roc'
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --target x86_64-unknown-linux-musl --component llvm-tools-preview
+          echo "RUSTUP_TOOLCHAIN=1.97.1" >> "$GITHUB_ENV"
+
+      - name: Check outputs and collect timings
+        env:
+          lang: ${{ matrix.language }}
+        run: |
+          {
+            echo "Revision $GITHUB_SHA"
+            uname -srmo
+            lscpu | grep -E 'Model name|CPU.s.:'
+            python3 --version
+            ffmpeg -version | sed -n '1p'
+            bsdtar --version
+            gzip --version | sed -n '1p'
+          } > "$RUNNER_TEMP/$lang-host.txt"
+          bash benchmarks/run.sh "$lang" > "$RUNNER_TEMP/$lang.tsv"
+          python3 -B benchmarks/report.py --validate "$lang" "$RUNNER_TEMP/$lang.tsv" --markdown > "$RUNNER_TEMP/$lang.md"
+          cat "$RUNNER_TEMP/$lang.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: benchmarks-${{ matrix.language }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.language }}.tsv
+            ${{ runner.temp }}/${{ matrix.language }}.md
+            ${{ runner.temp }}/${{ matrix.language }}-host.txt
+          if-no-files-found: error

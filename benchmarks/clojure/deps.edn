@@ -1,0 +1,8 @@
+{:paths ["src"]
+ :mvn/repos {"central" {:url "https://repo.maven.apache.org/maven2/"}}
+ :deps {org.clojure/clojure {:mvn/version "1.12.7"}
+        libs/workspace {:local/root "../../clojure"}
+        com.h2database/h2 {:mvn/version "2.3.232"}
+        org.slf4j/slf4j-nop {:mvn/version "1.7.36"}
+        org.apache.sshd/sshd-sftp {:mvn/version "2.21.0"}
+        com.turn/ttorrent-core {:mvn/version "1.5"}}}

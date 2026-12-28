@@ -19,8 +19,8 @@ data libraries. The guides describe the features available in each language.
 
 [Compare each component with ecosystem alternatives](docs/ecosystem/README.md).
 The inventory links to code and tests, explains where other libraries fit
-better and includes [reproducible comparisons](docs/ecosystem/measurements.md)
-for ZIP reads and parallel maps.
+better and links to [benchmarks for each component](benchmarks/README.md).
+See the [before and after measurements](benchmarks/changes.md) for recent optimisations.
 
 ## Images, audio, video and archives
 
