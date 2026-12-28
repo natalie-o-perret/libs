@@ -28,6 +28,21 @@ Go imports now start with `github.com/natalie-o-perret/libs/go/`. Update the
 module requirement and the imports together. See the [migration guide](docs/migration.md)
 for version tags, historical branches and the original Git commits.
 
+## Cross-language tests
+
+[Run the IRC conformance suite](conformance/irc/devices.py) on Linux to test
+all 16 combinations of real servers and bouncers. Each pair uses two TLS
+upstreams and two devices per network. The test checks isolation, duplicate
+logins, messages missed during detach and state after restart.
+
+See [the workflow](.github/workflows/conformance.yml) for the pinned tools
+and build steps. Once the binaries are built, run
+
+```sh
+python3 conformance/irc/devices.py
+python3 conformance/irc/devices.py --server roc --bouncer gleam
+```
+
 ## Contributing
 
 Open a pull request against `main`. A change spanning multiple languages can
