@@ -36,7 +36,7 @@ class MergeTests(unittest.TestCase):
         self.files = [{"filename": f"go/data/go.{ext}", "status": "modified"}
                       for ext in ("mod", "sum")]
         self.runs = [workflow(name, i) for i, name in enumerate(
-            ("automation", "go-api-docs", "go-ci"), 1)]
+            ("automation", "go-api-docs", "go-ci", "media"), 1)]
         self.checks = [{"name": "tests", "status": "completed", "conclusion": "success"}]
         self.statuses = []
         self.reviews = []
@@ -100,7 +100,7 @@ class MergeTests(unittest.TestCase):
     def test_green_go_update(self):
         # The newest run wins even when an old failure appears on a later page.
         self.runs.append(dict(self.runs[-1], id=0, conclusion="failure"))
-        self.merged("go-ci", "go-api-docs", "go-release", expected_sha=HEAD)
+        self.merged("go-ci", "go-api-docs", "go-release", "media", expected_sha=HEAD)
 
     def test_green_actions_update(self):
         branch = "dependabot/github_actions/actions/checkout-7"
@@ -198,7 +198,7 @@ class MergeTests(unittest.TestCase):
         ]
         self.blocked()
         self.reviews.append({"id": 4, "state": "APPROVED", "user": {"id": 200}})
-        self.merged("go-ci", "go-api-docs", "go-release")
+        self.merged("go-ci", "go-api-docs", "go-release", "media")
 
     def test_rejected_merge_never_dispatches(self):
         self.merge_ok = False

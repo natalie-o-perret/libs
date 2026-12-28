@@ -14,6 +14,7 @@ deterministic traversal of decoded Go values.
 | `data/toml` | TOML codec and deterministic formatting |
 | `data/xml` | Standard-library XML codec and formatting |
 | `data/pretty` | Deterministic tree and table rendering for decoded values |
+| [`data/media`](media) | Open media files and compressed archives |
 | `data/barcode` | Common 1D and 2D barcode encoding and decoding |
 
 Package import paths use `github.com/natalie-o-perret/libs/go/data` as their base.
@@ -36,6 +37,7 @@ go get github.com/natalie-o-perret/libs/go/data/toml
 go get github.com/natalie-o-perret/libs/go/data/xml
 go get github.com/natalie-o-perret/libs/go/data/pretty
 go get github.com/natalie-o-perret/libs/go/data/barcode
+go get github.com/natalie-o-perret/libs/go/data/media
 ```
 
 All packages live in one Go module. The module lists dependencies needed across

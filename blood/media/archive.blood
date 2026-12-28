@@ -1,0 +1,28 @@
+namespace media
+
+/// File ordinal is the entry's position in the returned vector, even for duplicate names.
+@derive(Eq)
+pub struct Entry { pub size: u64, pub path: str }
+
+priv fn parse_listing(text: str) -> Vec<Entry> fails { Error } {
+    let items: Vec<Entry> = []
+    for line in text.lines() {
+        let pair = try { line.split_once("\t")? } catch { _ => fail Error.InvalidData }
+        if pair.after.is_empty() || pair.after.contains("\t") { fail Error.InvalidData }
+        let size = try { std.num.parse_u64(pair.before)? } catch { _ => fail Error.InvalidData }
+        items.push(Entry { size, path: pair.after.clone() })
+    }
+    move items
+}
+
+/// List regular archive members in order without extracting anything to disk.
+pub fn entries(path: str) -> Vec<Entry> needs { std.sys.Fs, std.sys.Process } fails { Error, std.sys.IoError } {
+    let listing = capture(command("libs-archive", ["entries", local_file(path)?]), 1048576)?
+    let text = try { listing.to_str()? } catch { _ => fail Error.InvalidData }
+    parse_listing(text)?
+}
+
+/// Return a member's exact bytes. An empty member succeeds with an empty vector.
+pub fn read(path: str, index: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { Error, std.sys.IoError } {
+    capture(command("libs-archive", ["read", local_file(path)?, "${index}"]), 67108864)?
+}

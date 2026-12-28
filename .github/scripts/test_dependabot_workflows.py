@@ -24,12 +24,15 @@ class WorkflowTests(unittest.TestCase):
 
     def test_pr_paths(self):
         for path, workflows in {
-            "go/data/go.mod": ["go-ci", "go-api-docs"],
+            "go/data/go.mod": ["go-ci", "go-api-docs", "media"],
             "go/protocols/irc/go.sum": ["go-ci", "go-api-docs", "conformance"],
             "clojure/protocols/irc/deps.edn": ["clojure", "clojure-benchmarks", "conformance"],
-            "clojure/data/deps.edn": ["clojure", "clojure-benchmarks"],
+            "clojure/data/deps.edn": ["clojure", "clojure-benchmarks", "media"],
             ".github/workflows/clojure-benchmarks.yml": ["clojure-benchmarks"],
-            "blood/package.lock": ["blood", "conformance"],
+            "blood/package.lock": ["blood", "conformance", "media"],
+            "tools/archive/main.c": ["media"],
+            "roc/media/main.roc": ["roc", "media"],
+            "gleam/gleam-media/manifest.toml": ["gleam", "media"],
             "gleam/gleam-protocols/irc/manifest.toml": ["gleam", "conformance"],
             ".github/workflows/go-release.yml": ["go-ci"],
             ".github/workflows/roc.yml": ["roc"],

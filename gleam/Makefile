@@ -1,4 +1,4 @@
-PACKAGES := gleam-protocols/irc gleam-protocols/ftp gleam-protocols/sftp gleam-protocols/torrent gleam-sql gleam-data
+PACKAGES := gleam-protocols/irc gleam-protocols/ftp gleam-protocols/sftp gleam-protocols/torrent gleam-sql gleam-data gleam-media
 
 .PHONY: check lint typecheck test
 

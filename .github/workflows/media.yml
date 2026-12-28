@@ -1,0 +1,134 @@
+name: Media
+
+"on":
+  repository_dispatch:
+    types: [dependabot-media]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/media.yml'
+      - 'tools/archive/**'
+      - 'tools/check_media.py'
+      - 'blood/media/**'
+      - 'blood/workspace.blood'
+      - 'blood/package.lock'
+      - 'clojure/data/**'
+      - 'gleam/gleam-media/**'
+      - 'go/data/media/**'
+      - 'go/data/go.mod'
+      - 'go/data/go.sum'
+      - 'roc/media/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/media.yml'
+      - 'tools/archive/**'
+      - 'tools/check_media.py'
+      - 'blood/media/**'
+      - 'blood/workspace.blood'
+      - 'blood/package.lock'
+      - 'clojure/data/**'
+      - 'gleam/gleam-media/**'
+      - 'go/data/media/**'
+      - 'go/data/go.mod'
+      - 'go/data/go.sum'
+      - 'roc/media/**'
+
+permissions:
+  contents: read
+
+jobs:
+  media:
+    name: Open local media and archives (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [blood, clojure, gleam, go, roc]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install codecs and build the read-only archive helper
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg libarchive-dev libarchive-tools zstd clang lld musl-tools
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/archive/main.c -larchive -o "$RUNNER_TEMP/libs-archive"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Check archive limits and path handling
+        if: matrix.language == 'go'
+        run: python3 tools/archive/test_reader.py
+      - name: Install Blood
+        if: matrix.language == 'blood'
+        env:
+          BLOOD_VERSION: 0.0.19
+          BLOOD_SHA256: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+        run: |
+          file="$RUNNER_TEMP/blood-sdk.tar.gz"
+          curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz" -o "$file"
+          echo "$BLOOD_SHA256  $file" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/blood"
+          tar -xzf "$file" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Check Blood
+        if: matrix.language == 'blood'
+        working-directory: blood
+        env:
+          BLOOD_CC: clang
+        run: |
+          blood pkg fetch
+          mkdir -p target/media
+          blood build media.cli.main -o target/media/media
+          python3 ../tools/check_media.py target/media/media
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: matrix.language == 'clojure'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: DeLaGuardo/setup-clojure@3fe9b3ae632c6758d0b7757b0838606ef4287b08 # 13.4
+        if: matrix.language == 'clojure'
+        with:
+          cli: 1.12.5.1664
+      - name: Check Clojure
+        if: matrix.language == 'clojure'
+        working-directory: clojure/data
+        run: |
+          cp=$(clojure -Sdeps '{:mvn/repos {"central" {:url "https://repo.maven.apache.org/maven2/"}}}' -Spath)
+          python3 ../../tools/check_media.py java -XX:TieredStopAtLevel=1 -cp "$cp" clojure.main -m clojure-libs.data.media
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        if: matrix.language == 'gleam'
+        with:
+          otp-version: '29'
+          gleam-version: '1.19.0'
+          rebar3-version: '3.27.0'
+      - name: Check Gleam
+        if: matrix.language == 'gleam'
+        working-directory: gleam/gleam-media
+        run: |
+          gleam build
+          python3 ../../tools/check_media.py erl +S 2:2 -noshell -pa build/dev/erlang/*/ebin -s gleam_media_cli main -s erlang halt -extra
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        if: matrix.language == 'go'
+        with:
+          go-version-file: go/data/go.mod
+          cache-dependency-path: go/data/go.sum
+      - name: Check Go
+        if: matrix.language == 'go'
+        working-directory: go/data
+        env:
+          GOWORK: "off"
+        run: |
+          go build -o "$RUNNER_TEMP/go-media" ./media/cmd/media
+          python3 ../../tools/check_media.py "$RUNNER_TEMP/go-media"
+      - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55
+        if: matrix.language == 'roc'
+        with:
+          version: 0.1.0
+          cache-key-suffix: x64musl
+      - name: Check Roc
+        if: matrix.language == 'roc'
+        working-directory: roc
+        run: |
+          roc build media/apps/media.roc --output=roc-media
+          python3 ../tools/check_media.py ./roc-media

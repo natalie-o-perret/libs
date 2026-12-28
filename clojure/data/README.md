@@ -37,9 +37,42 @@ Shared persistent containers are visited at every occurrence.
 | `clojure-libs.data.xml` | Codec functions above except `compact` |
 | `clojure-libs.data.anonymize` | `identifiers`, `identifier-name?` |
 | `clojure-libs.data.barcode` | `encode`, `decode`, `dimension`, `formats` |
+| `clojure-libs.data.media` | `info`, `frame`, `audio`, `entries`, `read` |
 | `clojure-libs.data.pretty` | `render`, `tree`, `table`, `title` |
 
 `clojure-libs.data.internal` contains shared codec plumbing, not a supported API.
+
+## Media and archives
+
+`clojure-libs.data.media` accepts regular local files. Install FFmpeg and
+`ffprobe` on `PATH` for media. For archives, install the libarchive development
+headers and build the [shared reader](../../tools/archive/main.c). From
+`clojure/data/` run
+
+```sh
+mkdir -p target
+cc -std=c11 -O2 ../../tools/archive/main.c -larchive -o target/libs-archive
+export PATH="$PWD/target:$PATH"
+clojure -M -m clojure-libs.data.media info movie.mkv
+clojure -M -m clojure-libs.data.media frame photo.png > frame.rgb
+clojure -M -m clojure-libs.data.media audio movie.mkv > preview.s16le
+clojure -M -m clojure-libs.data.media entries photos.zip
+clojure -M -m clojure-libs.data.media read photos.zip 0 > first.png
+```
+
+`(media/info path)` returns a map with `:kind`, `:width`, `:height`,
+`:sample_rate`, `:channels`, `:video_codec` and `:audio_codec`. Cover art
+is skipped. `frame` returns the first RGB24 frame without autorotation and
+`audio` returns up to one second of interleaved little-endian PCM s16 at
+the original rate and channel count. Both return byte arrays.
+
+`(media/entries path)` returns a vector of maps with `:size` and `:path`.
+`(media/read path index)` returns a byte array by zero-based file ordinal,
+including empty files and duplicate names. No files are extracted to disk.
+The CLI lists each file as a byte count, a tab and its name.
+
+Each process has a 30-second timeout. Metadata and listings are limited to
+1 MiB, decoded media to 128 MiB and members to 64 MiB with a 256 MiB total.
 
 ## Codecs and streams
 

@@ -1,6 +1,6 @@
 # Gleam libraries
 
-Protocol, SQL, and structured-data libraries for Gleam on Erlang.
+Protocol, SQL, structured data, media and archive libraries for Gleam on Erlang.
 
 Ports of [go/protocols](https://github.com/natalie-o-perret/libs/tree/main/go/protocols),
 [go/sql](https://github.com/natalie-o-perret/libs/tree/main/go/sql), and
@@ -18,6 +18,7 @@ parts of `go/functionalish`.
 | [`gleam-protocols/torrent`](gleam-protocols/torrent) | `gleam_torrent` | BitTorrent primitives |
 | [`gleam-sql`](gleam-sql) | `gleam_sql` | Typed SQLite queries, scoped cursors and transactions |
 | [`gleam-data`](gleam-data) | `gleam_data` | Codecs, traversal, transformations, and rendering |
+| [`gleam-media`](gleam-media) | `gleam_media` | Inspect local media, decode RGB and PCM previews, list and read archive members |
 
 Each package has its own `gleam.toml`, dependency lockfile, tests, and README.
 Directory names use hyphens. Gleam package and module names use underscores.
@@ -39,8 +40,12 @@ your application and add only the packages you need to its `gleam.toml`:
 [dependencies]
 gleam_sql = { path = "../libs/gleam/gleam-sql" }
 gleam_data = { path = "../libs/gleam/gleam-data" }
+gleam_media = { path = "../libs/gleam/gleam-media" }
 gleam_irc = { path = "../libs/gleam/gleam-protocols/irc" }
 ```
+
+The [media package](gleam-media) uses FFmpeg for images, audio and video,
+and the [libs-archive helper](../tools/archive) for compressed files.
 
 ## Development
 
@@ -50,9 +55,9 @@ Install Gleam 1.19.0, Erlang/OTP 29, rebar3 3.27.0, a C compiler, Python 3.11+, 
 make check
 ```
 
-This runs the formatter check, type check, and tests for all six packages,
+This runs the formatter check, type check, and tests for all seven packages,
 including TLS and SQLite restart checks for the three IRC programmes and an OpenSSH file transfer.
-Use `make package` to build and inspect the six local Hex archives without publishing.
+Use `make package` to build and inspect the seven local Hex archives without publishing.
 Individual checks are available as `make lint`, `make typecheck`, and `make test`.
 The CLI loopback tests target Linux. On other systems, run the individual
 package checks instead. SQL cancellation tests need at least two dirty I/O
