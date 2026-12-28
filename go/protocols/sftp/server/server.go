@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/sftp"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/sftp"
 )
 
 // FileHandle is an opaque identifier issued by the backend to

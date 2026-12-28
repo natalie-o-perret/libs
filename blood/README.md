@@ -1,9 +1,7 @@
-# blood-libs
+# Blood libraries
 
-Blood libraries.
-
-Companion to [go-libs](https://github.com/natalie-o-perret/go-libs) and
-[roc-libs](https://github.com/natalie-o-perret/roc-libs).
+Companion to the [Go](../go) and [Roc](../roc) packages in this repository.
+Run the development commands from `blood/` unless a package specifies otherwise.
 
 ## Packages
 
@@ -44,7 +42,7 @@ It also covers verified remote TLS, optional mutual TLS, named accounts, file an
 From an existing Blood package:
 
 ```sh
-blood pkg add github:natalie-o-perret/blood-libs --branch main --path data --name data
+blood pkg add github:natalie-o-perret/libs --branch main --path blood/data --name data
 ```
 
 ## Development
@@ -54,7 +52,7 @@ and Clang 16 or newer plus lld for native tests.
 Integration scripts also use Python 3 and Node.js. On Debian or Ubuntu, install `libssl-dev openssl ca-certificates` for the IRC builds and tests.
 Barcode tests also need ZXing-C++ 3.1.1 development headers and its shared library.
 See [the barcode setup](data/barcode#native-dependency) for compiler search paths.
-The root `workspace.blood` links all packages.
+The [Blood workspace](workspace.blood) links all packages.
 
 ```sh
 blood pkg fetch

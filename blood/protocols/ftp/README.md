@@ -225,7 +225,7 @@ echo configuration text or passwords. Configuration is capped at 64 KiB.
 
 ## Native loopback e2e and CI
 
-From the repository workspace:
+Run these checks from `blood/`.
 
 ```sh
 blood check protocols/ftp

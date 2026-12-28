@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/client/sasl"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/client/sasl"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
 )
 
 // HandlerFunc is a function that handles an IRC message.

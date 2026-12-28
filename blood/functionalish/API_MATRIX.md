@@ -12,7 +12,7 @@ Blocked rows may name a tested limited alternative, but do not claim the origina
 Inventory: 517 declarations, including 479 functions/methods.
 Counts are an inventory, not a completion percentage: Blocked=85, Implemented=254, Native equivalent=178.
 
-Regenerate with `python3 functionalish/repros/api_matrix.py /path/to/go-libs/functionalish`.
+Regenerate with `python3 functionalish/repros/api_matrix.py ../go/functionalish`.
 
 | Go export | Source | Status | Mapping group |
 | --- | --- | --- | --- |

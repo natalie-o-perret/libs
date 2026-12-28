@@ -1,4 +1,4 @@
-module github.com/natalie-o-perret/go-libs/api-docs
+module github.com/natalie-o-perret/libs/go/api-docs
 
 go 1.26.6
 

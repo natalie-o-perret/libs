@@ -1,18 +1,27 @@
 ---
-name: api-docs
+name: Go API docs
 
 "on":
   push:
     branches: [main]
+    paths:
+      - "go/**"
+      - ".github/workflows/go-api-docs.yml"
   pull_request:
     branches: [main]
+    paths:
+      - "go/**"
+      - ".github/workflows/go-api-docs.yml"
+
+permissions:
+  contents: read
 
 env:
   GOWORK: "off"
 
 defaults:
   run:
-    working-directory: api-docs
+    working-directory: go/api-docs
 
 jobs:
   test:
@@ -30,7 +39,7 @@ jobs:
           go-version: stable
           check-latest: true
           cache: true
-          cache-dependency-path: api-docs/go.sum
+          cache-dependency-path: go/api-docs/go.sum
 
       - name: download deps
         run: go mod download
@@ -61,7 +70,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-api-docs
-          path: api-docs/coverage.out
+          path: go/api-docs/coverage.out
 
   govulncheck:
     name: govulncheck
@@ -74,7 +83,7 @@ jobs:
           go-version: stable
           check-latest: true
           cache: true
-          cache-dependency-path: api-docs/go.sum
+          cache-dependency-path: go/api-docs/go.sum
 
       - name: install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
@@ -90,19 +99,19 @@ jobs:
       matrix:
         include:
           - name: chi
-            directory: api-docs/examples/openapi/chi
+            directory: go/api-docs/examples/openapi/chi
           - name: echo
-            directory: api-docs/examples/openapi/echo
+            directory: go/api-docs/examples/openapi/echo
           - name: fiber
-            directory: api-docs/examples/openapi/fiber
+            directory: go/api-docs/examples/openapi/fiber
           - name: gin
-            directory: api-docs/examples/openapi/gin
+            directory: go/api-docs/examples/openapi/gin
           - name: gorilla
-            directory: api-docs/examples/openapi/gorilla
+            directory: go/api-docs/examples/openapi/gorilla
           - name: httprouter
-            directory: api-docs/examples/openapi/httprouter
+            directory: go/api-docs/examples/openapi/httprouter
           - name: stdhttp
-            directory: api-docs/examples/openapi/stdhttp
+            directory: go/api-docs/examples/openapi/stdhttp
     defaults:
       run:
         working-directory: ${{ matrix.directory }}
@@ -127,5 +136,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
+          cache-dependency-path: go/api-docs/go.sum
           check-latest: true
       - run: go test -race -count=1 ./...

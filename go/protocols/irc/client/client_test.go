@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
 )
 
 type framingMechanism struct {

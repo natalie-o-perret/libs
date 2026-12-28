@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	sclient "github.com/natalie-o-perret/go-libs/protocols/sftp/client"
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/sftp"
+	sclient "github.com/natalie-o-perret/libs/go/protocols/sftp/client"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/sftp"
 )
 
 func check(t *testing.T, err error) {

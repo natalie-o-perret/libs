@@ -1,15 +1,15 @@
 # Benchmarks
 
 One app per package. Each operation runs 5 times, each run timed on its own, and the median is printed with the throughput.
-Inputs are built in memory from a runtime value, so the compiler can't work them out ahead of time.
+Run these commands from `roc/`. Inputs are built in memory from a runtime value, so the compiler can't work them out ahead of time.
 
 ```sh
-roc build bench/data.roc --opt=speed && ./data
-roc build bench/torrent.roc --opt=speed && ./torrent
-roc build bench/irc.roc --opt=speed && ./irc
+roc build bench/data.roc --opt=speed --output=bench-data && ./bench-data
+roc build bench/torrent.roc --opt=speed --output=bench-torrent && ./bench-torrent
+roc build bench/irc.roc --opt=speed --output=bench-irc && ./bench-irc
 ```
 
-CI runs them on every pull request, so the numbers are in the job logs.
+The Roc workflow records the benchmarks in its job logs.
 
 ## Results
 

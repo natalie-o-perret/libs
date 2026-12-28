@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/bencode"
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/tracker"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/bencode"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/tracker"
 )
 
 func buildCompactPeers(peers []tracker.Peer) string {

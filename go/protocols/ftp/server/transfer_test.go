@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/client"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/client/ftps"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server/auth"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server/fs"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/client"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/client/ftps"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/server"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/server/auth"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/server/fs"
 )
 
 func check(t *testing.T, err error) {

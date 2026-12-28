@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
 	_ "modernc.org/sqlite"
 )
 

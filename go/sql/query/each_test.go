@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/result"
-	"github.com/natalie-o-perret/go-libs/sql/query"
+	"github.com/natalie-o-perret/libs/go/functionalish/result"
+	"github.com/natalie-o-perret/libs/go/sql/query"
 )
 
 func TestQueryEach(t *testing.T) {

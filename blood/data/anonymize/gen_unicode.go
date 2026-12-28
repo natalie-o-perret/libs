@@ -1,6 +1,6 @@
 //go:build ignore
 
-// Run from the repository root: go run data/anonymize/gen_unicode.go
+// Run from blood/: go run data/anonymize/gen_unicode.go
 // Writes unicode.blood to stdout after checking every code point against Go.
 package main
 

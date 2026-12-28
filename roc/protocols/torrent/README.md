@@ -23,7 +23,7 @@ Encoding always writes dictionary keys sorted.
 
 ### Metainfo
 
-Reads a .torrent file into a `MetaInfo` record and validates it the way go-libs' `metainfo` does.
+Reads a .torrent file into a `MetaInfo` record and validates it the way the Go `metainfo` package does.
 
 ```roc
 meta = Torrent.read_metainfo(bytes)?
@@ -72,7 +72,7 @@ match Torrent.decode_message(buffer) {
 ```
 
 Messages are typed: `KeepAlive`, `Choke`, `Unchoke`, `Interested`, `NotInterested`, `Have`, `Bitfield`, `Request`, `Piece`, `Cancel`, and `Unknown({ id, payload })` for extensions.
-Payload sizes are checked on decode, and messages over 4 MiB are refused, like go-libs.
+Payload sizes are checked on decode, and messages over 4 MiB are refused, as in the Go package.
 
 ### Trackers
 

@@ -9,11 +9,11 @@ import (
 	"net"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/bitfield"
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/metainfo"
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/peer"
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/piece"
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/tracker"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/bitfield"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/metainfo"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/peer"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/piece"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/tracker"
 )
 
 const (

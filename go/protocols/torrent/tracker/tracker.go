@@ -17,8 +17,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/bencode"
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/metainfo"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/bencode"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/metainfo"
 )
 
 const (

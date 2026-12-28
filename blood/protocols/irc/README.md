@@ -139,7 +139,7 @@ Bot reservations enforce a global slot limit, and `finish` releases both failed 
 Use the pinned Blood SDK and native toolchain described in the [workspace setup](../../README.md#development).
 Install OpenSSL 3 headers, libraries, root certificates and the command-line tool.
 On Debian and Ubuntu the packages are `libssl-dev`, `ca-certificates` and `openssl`.
-Run the following commands at the repository root.
+Run the following commands from `blood/`.
 
 ```sh
 blood pkg fetch

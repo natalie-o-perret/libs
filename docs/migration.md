@@ -1,0 +1,53 @@
+# Moving to libs
+
+Each original default branch was merged with its Git objects unchanged.
+Commits before the import still use their original paths. To inspect an
+older file, use its original revision and omit the language prefix.
+
+| Original repository | Folder | Last imported main commit |
+| --- | --- | --- |
+| [blood-libs](https://github.com/natalie-o-perret/blood-libs) | [blood](../blood) | `3e16b0ffcac7aacde9867aea9784b556d06d0f2f` |
+| [gleam-libs](https://github.com/natalie-o-perret/gleam-libs) | [gleam](../gleam) | `60409ae6fd18c450dddee1fd251c6ebeff4f0ae6` |
+| [go-libs](https://github.com/natalie-o-perret/go-libs) | [go](../go) | `5b1173f67db7e90b776a1cf7b1a85df045a8fd77` |
+| [roc-libs](https://github.com/natalie-o-perret/roc-libs) | [roc](../roc) | `056f7bf614a1ae790009469fee16e38085ed7d3d` |
+
+## Imports and builds
+
+- In Blood and Roc, run the original workspace or package commands from
+  `blood/` or `roc/`. Package and namespace names are unchanged.
+- In Gleam, use the package under `gleam/`, for example
+  `gleam/gleam-protocols/irc`. Hex package names are unchanged.
+- In Go, replace `github.com/natalie-o-perret/go-libs/` with
+  `github.com/natalie-o-perret/libs/go/` in imports and module requirements.
+  Each module is independently versioned. Tags take the form
+  `go/<module>/vX.Y.Z`. Until a module has its first tag, use a commit
+  containing the migrated module or resolve `@main` and commit the
+  resulting pseudo-version. Run `go mod tidy` in the consuming module.
+  Existing consumers pinned to the original paths can stay on those versions.
+
+For example, after changing the imports of a project using Functionalish, run
+
+```sh
+go get github.com/natalie-o-perret/libs/go/functionalish@v1.10.0
+go mod tidy
+go test ./...
+```
+
+## History
+
+The [source inventory](sources.txt) records every original branch, version
+tag and pull request head visible at import. The `history/sources` branch
+keeps the side histories reachable, including closed PRs and deleted branch
+tips still present in GitHub's PR refs. Only default branch contents were
+integrated into the working tree. GitHub reviews, issues and release assets
+remain on the original repositories.
+
+A full clone includes the archive. To inspect an original change, look up
+its SHA in the inventory and use `git show`. For an annotated tag the SHA
+identifies the tag object itself.
+
+```sh
+git show 5b1173f67db7e90b776a1cf7b1a85df045a8fd77:protocols/irc/go.mod
+git log --first-parent --oneline main
+git log --oneline origin/history/sources
+```

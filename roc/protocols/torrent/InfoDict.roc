@@ -1,4 +1,4 @@
-## The `info` dict of a .torrent file, validated like go-libs' Info.Validate.
+## The `info` dict of a .torrent file, validated as in the Go package's Info.Validate.
 import Value
 import Fields
 import Fixtures

@@ -91,7 +91,7 @@ remain readable. Changing a password preserves the old history.
 
 ## Check the executables
 
-From the repository root, run the loopback integration test.
+From `roc/`, run the loopback integration test.
 
 ```sh
 python3 protocols/irc/tests/networks.py ./irc-server ./irc-client ./irc-bouncer

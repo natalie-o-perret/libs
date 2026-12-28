@@ -38,7 +38,7 @@ mib = 1024 * 1024
 
 gib = 1024 * 1024 * 1024
 
-## `45.6M` is 45 MiB plus 6/10 MiB, in whole bytes like go-libs' float math.
+## `45.6M` is 45 MiB plus 6/10 MiB, in whole bytes as in the Go package.
 parse_size : Str -> [Known(U64), Unknown]
 parse_size = |text| {
 	upper = text.trim().with_ascii_uppercased()

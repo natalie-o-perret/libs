@@ -14,10 +14,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/client"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/device"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/transport"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/client"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/internal/device"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/internal/transport"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
 )
 
 const usage = "commands: /join #channel, /part, /msg nick text, /nick name, /target nick-or-channel, /quit [reason]"

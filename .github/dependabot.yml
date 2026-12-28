@@ -3,12 +3,12 @@ version: 2
 updates:
   - package-ecosystem: gomod
     directories:
-      - /functionalish
-      - /data
-      - /sql
-      - /api-docs
-      - /api-docs/examples/openapi/*
-      - /protocols/*
+      - /go/functionalish
+      - /go/data
+      - /go/sql
+      - /go/api-docs
+      - /go/api-docs/examples/openapi/*
+      - /go/protocols/*
     schedule:
       interval: weekly
     labels:

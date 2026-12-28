@@ -1,6 +1,6 @@
 # anonymize
 
-Identifier masking from `go-libs/data/anonymize`, adapted to `std.json.Value`.
+Identifier masking from [`go/data/anonymize`](../../../go/data/anonymize), adapted to `std.json.Value`.
 This is a separate package so the pure `data` package needs no random capability.
 
 ```blood
@@ -10,7 +10,7 @@ provide { std.sys.Host } {
 }
 ```
 
-Add with `blood pkg add github:natalie-o-perret/blood-libs --branch main --path data/anonymize --name anonymize --caps Random`.
+Add with `blood pkg add github:natalie-o-perret/libs --branch main --path blood/data/anonymize --name anonymize --caps Random`.
 
 The function copies the input and maintains one replacement map per call.
 UUIDs, hexadecimal strings of at least 16 characters, and values below identifier-named fields are replaced.

@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/data"
+	"github.com/natalie-o-perret/libs/go/data"
 )
 
 func TestWalkOrderAndPaths(t *testing.T) {

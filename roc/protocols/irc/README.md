@@ -72,7 +72,7 @@ Client prefixes are rejected and tags are stripped from forwarded commands.
 Nick uniqueness, routing, channel permissions, registration deadlines and rate
 limits belong to the embedding application, not this single-session helper.
 
-Run the Roc-only client/server test over ephemeral loopback TCP sockets:
+Run the Roc-only client/server test over ephemeral loopback TCP sockets from `roc/`.
 
 ```sh
 roc protocols/irc/tests/sessions.roc
@@ -174,7 +174,7 @@ Roc 0.1.0, Rust with rustup, curl, Git and zstd or 7-Zip.
 | macOS | Intel, Apple Silicon | Xcode command line tools |
 | Windows | x86-64 | Git Bash, MSVC build tools, Windows SDK, Zig 0.17.0 and Python 3 for the platform compiler adapter |
 
-Run these commands from the repository root in Bash (Git Bash on Windows).
+Run these commands from `roc/` in Bash (Git Bash on Windows).
 On Linux, add the musl target for your CPU with
 `rustup target add --toolchain 1.97.1 x86_64-unknown-linux-musl` or
 `rustup target add --toolchain 1.97.1 aarch64-unknown-linux-musl`
@@ -434,7 +434,7 @@ Irc.History.select(entries, "BETWEEN", ["timestamp=2026-09-08T12:00:00.000Z", "m
 ```
 
 Each entry is `{ time, msg }`, with `time` in the server-time format (`2026-09-08T12:00:00.000Z`).
-`LATEST`, `BEFORE`, `AFTER`, `AROUND` and `BETWEEN` work like in go-libs, and an unknown `msgid` selects nothing.
+`LATEST`, `BEFORE`, `AFTER`, `AROUND` and `BETWEEN` work as in the Go package, and an unknown `msgid` selects nothing.
 
 ### SASL
 

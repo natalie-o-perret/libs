@@ -1,4 +1,4 @@
-module github.com/natalie-o-perret/go-libs/data
+module github.com/natalie-o-perret/libs/go/data
 
 go 1.25.13
 

@@ -3,11 +3,11 @@
 ## Setup
 
 ```sh
-git clone https://github.com/natalie-o-perret/go-libs.git
-cd go-libs/protocols/torrent
+git clone https://github.com/natalie-o-perret/libs.git
+cd libs/go/protocols/torrent
 ```
 
-Requires Go 1.24+ and [golangci-lint](https://golangci-lint.run/welcome/install/).
+Requires Go 1.26.3+ and [golangci-lint](https://golangci-lint.run/welcome/install/).
 
 ## Workflow
 

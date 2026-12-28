@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/api-docs/ui/swagger"
+	"github.com/natalie-o-perret/libs/go/api-docs/ui/swagger"
 )
 
 // ── spec (generated) ─────────────────────────────────────────────────────────

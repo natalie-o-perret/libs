@@ -1,14 +1,23 @@
----
-name: ci
+name: Roc
 
 "on":
   push:
     branches: [main]
+    paths:
+      - 'roc/**'
+      - '.github/workflows/roc.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'roc/**'
+      - '.github/workflows/roc.yml'
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: roc
 
 jobs:
   test:
@@ -19,7 +28,7 @@ jobs:
         package: [api-docs, data, tui, protocols/ftp, protocols/http, protocols/irc, protocols/mail, protocols/sftp, protocols/torrent]
     uses: natalie-o-perret/.github/.github/workflows/reusable-build-test-roc.yml@main
     with:
-      working-directory: ${{ matrix.package }}
+      working-directory: roc/${{ matrix.package }}
 
   file-length:
     name: .roc files of 100 lines max
@@ -102,6 +111,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: roc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/functionalish/result"
-	gosqlquery "github.com/natalie-o-perret/go-libs/sql/query"
+	"github.com/natalie-o-perret/libs/go/functionalish/result"
+	gosqlquery "github.com/natalie-o-perret/libs/go/sql/query"
 )
 
 func TestWithTx_Commit(t *testing.T) {

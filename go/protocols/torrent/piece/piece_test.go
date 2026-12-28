@@ -5,8 +5,8 @@ import (
 	"crypto/sha1"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/metainfo"
-	"github.com/natalie-o-perret/go-libs/protocols/torrent/piece"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/metainfo"
+	"github.com/natalie-o-perret/libs/go/protocols/torrent/piece"
 )
 
 func makeHash(data []byte) metainfo.Hash {

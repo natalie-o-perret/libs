@@ -1,6 +1,6 @@
 # go-sftp
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/natalie-o-perret/go-libs/protocols/sftp.svg)](https://pkg.go.dev/github.com/natalie-o-perret/go-libs/protocols/sftp)
+[![Go Reference](https://pkg.go.dev/badge/github.com/natalie-o-perret/libs/go/protocols/sftp.svg)](https://pkg.go.dev/github.com/natalie-o-perret/libs/go/protocols/sftp)
 
 An embeddable [SFTP version 3](https://www.ietf.org/archive/id/draft-ietf-secsh-filexfer-02.txt)
 client and server for Go. The `sftp` package handles wire messages, `client`
@@ -20,7 +20,7 @@ import (
     "errors"
     "time"
 
-    "github.com/natalie-o-perret/go-libs/protocols/sftp/client"
+    "github.com/natalie-o-perret/libs/go/protocols/sftp/client"
     "golang.org/x/crypto/ssh"
     "golang.org/x/crypto/ssh/knownhosts"
 )
@@ -63,8 +63,8 @@ func List(ctx context.Context, address, user, hosts string, auth ssh.AuthMethod)
 
 Pass an authenticated SSH channel to `server.New(osfs.New(root)).Serve(ch)`
 after accepting the `sftp` subsystem request. The import paths are
-`github.com/natalie-o-perret/go-libs/protocols/sftp/server` and
-`github.com/natalie-o-perret/go-libs/protocols/sftp/server/backend/osfs`.
+`github.com/natalie-o-perret/libs/go/protocols/sftp/server` and
+`github.com/natalie-o-perret/libs/go/protocols/sftp/server/backend/osfs`.
 
 The OS backend resolves paths through Go's `os.Root`. Use a dedicated directory
 controlled by the server owner. Keep private keys, credentials, special files

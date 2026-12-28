@@ -1,6 +1,6 @@
-# roc-libs
+# Roc libraries
 
-Roc libraries.
+Run the commands below from `roc/` unless a package specifies otherwise.
 
 ## Packages
 
@@ -27,7 +27,7 @@ Base64 through `../../data/main.roc` in the checkout.
 ```roc
 app [main!] {
 	pf: platform "...",
-	data: "../roc-libs/data/main.roc",
+	data: "../libs/roc/data/main.roc",
 }
 
 import data.JsonPrettifier

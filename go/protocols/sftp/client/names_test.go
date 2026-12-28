@@ -1,7 +1,7 @@
 package client
 
 import (
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/sftp"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/sftp"
 	"testing"
 )
 

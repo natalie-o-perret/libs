@@ -38,7 +38,7 @@ Wire :: [].{
 	}
 }
 
-## Like go-libs: 4 MiB is plenty for 16 KiB blocks and big bitfields.
+## The Go package also allows 4 MiB for 16 KiB blocks and big bitfields.
 max_size : U32
 max_size = 4 * 1024 * 1024
 

@@ -15,7 +15,7 @@ Fallible operations must succeed, and fixture tests check sizes, bytes and same-
 
 ## Roc reference workloads
 
-The four `data.bench` cases match the payload construction and entry points in `roc-libs/bench/data.roc`.
+The four `data.bench` cases match the payload construction and entry points in [`roc/bench/data.roc`](../../roc/bench/data.roc).
 Counts are fixed, black-boxed runtime values instead of adding the command-line argument count.
 No size flags are needed.
 

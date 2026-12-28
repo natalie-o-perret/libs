@@ -32,7 +32,7 @@ Native HTTP routing supplies matching, method handling, HEAD and transport frami
 
 ## Source semantics that matter
 
-In `go-libs/api-docs/openapi/router.go`, `setField` switches only over strings, booleans, integers, unsigned integers and floats.
+In [`go/api-docs/openapi/router.go`](../../go/api-docs/openapi/router.go), `setField` switches only over strings, booleans, integers, unsigned integers and floats.
 Its default branch returns `unsupported field type`, so Go array/object schemas do not imply Go array/object query decoding.
 Blood supports those encodings explicitly and generates their corresponding OpenAPI serialization metadata.
 Use JSON-content parameters for nested structures rather than guessing a reflection or delimiter convention.

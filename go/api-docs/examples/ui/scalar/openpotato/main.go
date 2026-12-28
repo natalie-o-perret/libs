@@ -23,7 +23,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 
-	scalar "github.com/natalie-o-perret/go-libs/api-docs/ui/scalar"
+	scalar "github.com/natalie-o-perret/libs/go/api-docs/ui/scalar"
 )
 
 // ── remote spec + proxy ───────────────────────────────────────────────────────

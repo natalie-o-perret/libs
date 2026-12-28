@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/sftp"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/sftp"
 )
 
 func TestRootedOperations(t *testing.T) {

@@ -13,7 +13,7 @@ frame = Tui.Screen.frame({ width: 40, height: 10 }, [view.text], At({ x: view.cu
 output = Tui.Screen.render(First, frame)
 ```
 
-Use `tui: "path/to/roc-libs/tui/main.roc"` in the app header.
+Use `tui: "path/to/libs/roc/tui/main.roc"` in the app header.
 The application writes `output` and owns raw mode, terminal dimensions and I/O.
 
 ## Keys and editing

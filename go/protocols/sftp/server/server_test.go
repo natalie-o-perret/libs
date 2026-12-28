@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/client"
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/server"
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/server/backend/osfs"
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/sftp"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/client"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/server"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/server/backend/osfs"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/sftp"
 )
 
 func serve(t *testing.T, root string) net.Conn {

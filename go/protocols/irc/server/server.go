@@ -14,9 +14,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/transport"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/server/mode"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/internal/transport"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/server/mode"
 	"golang.org/x/crypto/bcrypt"
 )
 

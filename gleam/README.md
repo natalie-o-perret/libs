@@ -1,12 +1,12 @@
-# gleam-libs
+# Gleam libraries
 
 Protocol, SQL, and structured-data libraries for Gleam on Erlang.
 
-Ports of [go-libs/protocols](https://github.com/natalie-o-perret/go-libs/tree/main/protocols),
-[go-libs/sql](https://github.com/natalie-o-perret/go-libs/tree/main/sql), and
-[go-libs/data](https://github.com/natalie-o-perret/go-libs/tree/main/data).
+Ports of [go/protocols](https://github.com/natalie-o-perret/libs/tree/main/go/protocols),
+[go/sql](https://github.com/natalie-o-perret/libs/tree/main/go/sql), and
+[go/data](https://github.com/natalie-o-perret/libs/tree/main/go/data).
 Gleam's native `Result`, `Option`, and collection functions replace the relevant
-parts of `go-libs/functionalish`.
+parts of `go/functionalish`.
 
 ## Packages
 
@@ -37,14 +37,14 @@ your application and add only the packages you need to its `gleam.toml`:
 
 ```toml
 [dependencies]
-gleam_sql = { path = "../gleam-libs/gleam-sql" }
-gleam_data = { path = "../gleam-libs/gleam-data" }
-gleam_irc = { path = "../gleam-libs/gleam-protocols/irc" }
+gleam_sql = { path = "../libs/gleam/gleam-sql" }
+gleam_data = { path = "../libs/gleam/gleam-data" }
+gleam_irc = { path = "../libs/gleam/gleam-protocols/irc" }
 ```
 
 ## Development
 
-Install Gleam 1.19.0, Erlang/OTP 29, rebar3 3.27.0, a C compiler, Python 3.11+, OpenSSL and the OpenSSH client tools, then run:
+Install Gleam 1.19.0, Erlang/OTP 29, rebar3 3.27.0, a C compiler, Python 3.11+, OpenSSL and the OpenSSH client tools. Run the checks from `gleam/`.
 
 ```sh
 make check
@@ -60,7 +60,7 @@ schedulers, as provided by OTP's default configuration.
 Dependencies are downloaded by Gleam. Some Erlang dependencies require a C
 compiler and build tools, as documented by the packages that use them.
 
-To work on one package:
+To work on one package, start in `gleam/`.
 
 ```sh
 cd gleam-protocols/irc
@@ -69,14 +69,14 @@ gleam test
 
 ## Source snapshots
 
-The initial port uses these upstream commits. These references describe the
-source baseline, not a claim of complete feature parity.
+The initial port used these commits from the original Go repository.
+The links point to the current source directories.
 
 | Source | Commit |
 | --- | --- |
-| `go-libs/protocols` | [`41c7a9b`](https://github.com/natalie-o-perret/go-libs/tree/41c7a9bc59e52d78828d9c532d6ac5f2df86b33c/protocols) |
-| `go-libs/sql` | [`aa5ce6d`](https://github.com/natalie-o-perret/go-libs/tree/aa5ce6dff1679c0557fa73eead310e2667cfade4/sql) |
-| `go-libs/data` | [`844b68b`](https://github.com/natalie-o-perret/go-libs/tree/844b68bfa78148c1d03ec8c675293295c2f46977/data) |
+| [`go/protocols`](../go/protocols) | `41c7a9bc59e52d78828d9c532d6ac5f2df86b33c` |
+| [`go/sql`](../go/sql) | `aa5ce6dff1679c0557fa73eead310e2667cfade4` |
+| [`go/data`](../go/data) | `844b68bfa78148c1d03ec8c675293295c2f46977` |
 
 ## Licence
 

@@ -1,6 +1,6 @@
 # Compiler reproductions and the service alternative
 
-Run from the repository root:
+Run this from `blood/`.
 
 ```sh
 python3 functionalish/repros/run.py
@@ -82,7 +82,7 @@ Pure named-function-object adapters in the library remain a different, explicitl
 ## Inventory audit
 
 ```sh
-python3 functionalish/repros/api_matrix.py /path/to/go-libs/functionalish
+python3 functionalish/repros/api_matrix.py ../go/functionalish
 ```
 
 This prints [API_MATRIX.md](../API_MATRIX.md) from the read-only Go source and the explanatory

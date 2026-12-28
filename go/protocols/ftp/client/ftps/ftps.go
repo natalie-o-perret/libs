@@ -8,8 +8,8 @@ import (
 	"crypto/tls"
 	"fmt"
 
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/client"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/ftp"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/client"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/ftp"
 )
 
 // Config extends client.Config with FTPS-specific options.

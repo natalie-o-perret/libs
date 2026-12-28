@@ -3,9 +3,30 @@
 # DRY_RUN=1 prints the tags instead of creating releases.
 set -euo pipefail
 
+cd "$(git rev-parse --show-toplevel)"
+
+# On the initial import, even an existing version tag must not trigger a
+# release based on the migration itself. First tags are always manual.
+if [[ -n ${BEFORE_SHA:-} ]] && ! git cat-file -e "$BEFORE_SHA:go/go.work" 2>/dev/null; then
+  echo "Skipping the initial Go workspace import"
+  exit 0
+fi
+
 status=0
-for mod in $(git ls-files '*go.mod' | grep -v /examples/ | xargs -n1 dirname | grep -vx .); do
-  last=$(git tag -l "$mod/v*" --sort=-v:refname | head -1)
+manifests=$(git ls-files -- ':(glob)go/**/go.mod' ':(exclude,glob)go/**/examples/**')
+while IFS= read -r manifest; do
+  [[ -n $manifest ]] || continue
+  mod=${manifest%/go.mod}
+
+  # Ignore prereleases, nested modules and tags outside this branch.
+  versions=$(git tag --list "$mod/v*" --merged HEAD --sort=-v:refname)
+  last=""
+  while IFS= read -r tag; do
+    if [[ ${tag#"$mod"/} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      last=$tag
+      break
+    fi
+  done <<<"$versions"
   if [ -z "$last" ]; then
     echo "$mod: no $mod/v* tag yet, skipping"
     continue
@@ -37,5 +58,5 @@ for mod in $(git ls-files '*go.mod' | grep -v /examples/ | xargs -n1 dirname | g
     gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --latest=false \
       --notes "$(git log --format='- %s (%h)' "$last..HEAD" -- "$mod")"
   fi
-done
+done <<<"$manifests"
 exit "$status"

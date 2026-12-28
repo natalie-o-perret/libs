@@ -2,7 +2,7 @@
 
 BitTorrent primitives and metadata CLI for Erlang, ported from the upstream
 `torrent` module at [the original protocols snapshot](../../README.md#source-snapshots).
-The Gleam CLI supports `info`. The [Go CLI](https://github.com/natalie-o-perret/go-libs/tree/main/protocols/torrent/cmd/gotorrent)
+The Gleam CLI supports `info`. The [Go CLI](https://github.com/natalie-o-perret/libs/tree/main/go/protocols/torrent/cmd/gotorrent)
 has since added `download`. This port lacks whole-file downloads, a seeder,
 magnet resolution and DHT.
 

@@ -94,7 +94,7 @@ roc test protocols/sftp/tests/interop.roc
 roc protocols/sftp/tests/interop.roc -- /path/to/sftp-server
 ```
 
-Run from the repository root with Roc and an OpenSSH `sftp-server` installed.
+Run from `roc/` with Roc and an OpenSSH `sftp-server` installed.
 It exchanges packets with a local subprocess over pipes, without a network
 connection. File operations stay inside a disposable temporary directory.
 CI runs the same test against Ubuntu's OpenSSH subsystem.

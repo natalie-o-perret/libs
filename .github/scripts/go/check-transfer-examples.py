@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parents[2]
+root = Path(__file__).resolve().parents[3] / "go"
 with tempfile.TemporaryDirectory() as scratch:
     for name in ("ftp", "sftp"):
         module = root / "protocols" / name

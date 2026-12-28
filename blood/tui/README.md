@@ -106,7 +106,7 @@ menus, wheel scrolling and editor click/drag. Mouse hit areas match the source's
 
 ## Interactive demo
 
-Build from the nested workspace, without changing the repository's root workspace:
+From `blood/`, build the demo in its nested workspace.
 
 ```sh
 (cd tui && blood build tui_demo.main -o tui-demo)
@@ -135,7 +135,7 @@ Handled errors close the host before printing diagnostics and returning failure.
 
 ## Checks and PTY test
 
-From the repository root:
+Run these checks from `blood/`.
 
 ```sh
 blood check tui

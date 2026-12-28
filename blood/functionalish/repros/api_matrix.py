@@ -83,7 +83,7 @@ def generate(source):
     print("Blocked rows may name a tested limited alternative, but do not claim the original API works.\n")
     print(f"Inventory: {len(rows)} declarations, including {functions} functions/methods.")
     print("Counts are an inventory, not a completion percentage: " + ", ".join(f"{key}={value}" for key, value in sorted(counts.items())) + ".\n")
-    print("Regenerate with `python3 functionalish/repros/api_matrix.py /path/to/go-libs/functionalish`.\n")
+    print("Regenerate with `python3 functionalish/repros/api_matrix.py ../go/functionalish`.\n")
     print("| Go export | Source | Status | Mapping group |")
     print("| --- | --- | --- | --- |")
     for name, location, status, module, group in rows:
@@ -93,5 +93,5 @@ def generate(source):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("usage: api_matrix.py /path/to/go-libs/functionalish")
+        raise SystemExit("usage: api_matrix.py ../go/functionalish")
     generate(Path(sys.argv[1]).resolve())

@@ -3,10 +3,11 @@
 The target is full Go and Roc library and application coverage.
 That target is not met yet. Native equivalents, documented adaptations and missing behaviour are separate things.
 
-Reference snapshots:
+These original commit IDs identify the reference snapshots used for the port.
+The links point to the current source directories.
 
-- [roc-libs](https://github.com/natalie-o-perret/roc-libs/tree/1c66106f29c872c25d10ffcbcb3629b786db36bb)
-- [go-libs](https://github.com/natalie-o-perret/go-libs/tree/71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7)
+- [Roc](../roc) at `1c66106f29c872c25d10ffcbcb3629b786db36bb`
+- [Go](../go) at `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`
 
 ## Coverage
 

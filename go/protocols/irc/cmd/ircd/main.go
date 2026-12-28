@@ -13,8 +13,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/config"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/server"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/config"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/server"
 )
 
 // Build-time variables injected by goreleaser / go build -ldflags.

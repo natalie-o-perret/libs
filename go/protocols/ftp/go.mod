@@ -1,4 +1,4 @@
-module github.com/natalie-o-perret/go-libs/protocols/ftp
+module github.com/natalie-o-perret/libs/go/protocols/ftp
 
 go 1.24
 

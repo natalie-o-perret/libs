@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/server"
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/sftp"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/server"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/sftp"
 )
 
 // FS is an OS-backed SFTP backend.

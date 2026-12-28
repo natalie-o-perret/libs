@@ -5,7 +5,7 @@ Uses native `Option`, `Result`, tuples, `Vec`, and scoped tasks.
 No external dependencies.
 
 Tested with Blood 0.0.19, compiler `5e13f0cd`, std store `c0ae8ad1`.
-Source: `go-libs` revision `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`, directory `functionalish/`.
+The port uses [`go/functionalish`](../../go/functionalish) from the original revision `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`.
 The [source mapping guide](PARITY.md) and [per-export inventory](API_MATRIX.md) distinguish
 implemented forms, native equivalents, eager adaptations, and blocked exports.
 This is not a claim of complete lazy or I/O-sequence parity.

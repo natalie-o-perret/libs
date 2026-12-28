@@ -1,6 +1,6 @@
 # api-docs
 
-API documentation pages for OpenAPI specs, ported from go-libs' `api-docs`.
+API documentation pages for OpenAPI specs, ported from [`go/api-docs`](../../go/api-docs).
 
 ## ApiDocs
 
@@ -16,7 +16,7 @@ ApiDocs.scalar_page({ spec_url: "/openapi.json", title: "Pets API", theme: Purpl
 ```
 
 Only `spec_url` is required. `title`, `theme`, `layout`, `dark_mode` and `js_url` have defaults.
-Scalar loads from jsDelivr, pinned to 1.52.6 like go-libs. Point `js_url` at your own copy to serve it yourself.
+Scalar loads from jsDelivr, pinned to 1.52.6 as in the Go package. Point `js_url` at your own copy to serve it yourself.
 The title and urls are escaped for HTML, and the config for `<script>`, so a value can't inject markup.
 
 `ApiDocs.swagger_page` does the same with [Swagger UI](https://swagger.io/tools/swagger-ui/).

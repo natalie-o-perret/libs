@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/sql/scan"
+	"github.com/natalie-o-perret/libs/go/sql/scan"
 )
 
 type testRow struct {

@@ -8,7 +8,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/sql/query"
+	"github.com/natalie-o-perret/libs/go/sql/query"
 )
 
 // SQLite does not provide a reliable way to fail Rows.Close on demand.

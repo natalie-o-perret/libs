@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	data "github.com/natalie-o-perret/go-libs/data"
+	data "github.com/natalie-o-perret/libs/go/data"
 )
 
 func TestRenderRejectsRecursiveData(t *testing.T) {

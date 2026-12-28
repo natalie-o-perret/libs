@@ -1,8 +1,14 @@
-name: CI
+name: Gleam
 
-on:
+"on":
   push:
+    paths:
+      - 'gleam/**'
+      - '.github/workflows/gleam.yml'
   pull_request:
+    paths:
+      - 'gleam/**'
+      - '.github/workflows/gleam.yml'
 
 permissions:
   contents: read
@@ -22,7 +28,7 @@ jobs:
           - gleam-data
     defaults:
       run:
-        working-directory: ${{ matrix.package }}
+        working-directory: gleam/${{ matrix.package }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
@@ -42,4 +48,4 @@ jobs:
       - if: matrix.package == 'gleam-protocols/sftp'
         run: python3 test/openssh_loopback.py
       - run: gleam export hex-tarball
-      - run: python3 "$GITHUB_WORKSPACE/scripts/check_archive.py"
+      - run: python3 "$GITHUB_WORKSPACE/gleam/scripts/check_archive.py"

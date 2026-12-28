@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/ftp"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server/auth"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server/fs"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/ftp"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/server/auth"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/server/fs"
 )
 
 // session is one FTP control connection and its state.

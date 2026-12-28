@@ -9,7 +9,7 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/ftp"
+	"github.com/natalie-o-perret/libs/go/protocols/ftp/ftp"
 )
 
 // DataChannel describes a passive-mode data channel returned by the

@@ -84,4 +84,4 @@ configuration changes were used.
 
 The linker flag is added only when linking.
 Passing it with `-c` fails strict C builds that use `-Werror`, including the SFTP bridge.
-The workspace's [CI wrapper](../../.github/scripts/native-cc.sh) handles both compilation and linking.
+The workspace's [CI wrapper](../../../.github/scripts/blood-native-cc.sh) handles both compilation and linking.

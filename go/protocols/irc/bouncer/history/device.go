@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
 )
 
 // Device identifies a replay position owner. Account must come from the

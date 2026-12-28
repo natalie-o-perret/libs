@@ -13,8 +13,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/server"
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/server/backend/osfs"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/server"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/server/backend/osfs"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 )

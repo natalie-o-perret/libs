@@ -37,7 +37,7 @@ TrackerReply :: [].{
 	}
 }
 
-## Like go-libs, keep the 1st 50 peers.
+## Keep the first 50 peers, as in the Go package.
 max_peers : U64
 max_peers = 50
 

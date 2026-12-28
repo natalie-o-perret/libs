@@ -1,6 +1,6 @@
 # go-ftp
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/natalie-o-perret/go-libs/protocols/ftp.svg)](https://pkg.go.dev/github.com/natalie-o-perret/go-libs/protocols/ftp)
+[![Go Reference](https://pkg.go.dev/badge/github.com/natalie-o-perret/libs/go/protocols/ftp.svg)](https://pkg.go.dev/github.com/natalie-o-perret/libs/go/protocols/ftp)
 
 A focused, embeddable FTP + FTPS library and server in pure Go.
 
@@ -36,7 +36,7 @@ import (
     "log"
     "os"
 
-    "github.com/natalie-o-perret/go-libs/protocols/ftp/client"
+    "github.com/natalie-o-perret/libs/go/protocols/ftp/client"
 )
 
 func main() {
@@ -74,8 +74,8 @@ Use explicit FTPS for a remote server that supports AUTH TLS.
 package main
 
 import (
-    "github.com/natalie-o-perret/go-libs/protocols/ftp/client"
-    "github.com/natalie-o-perret/go-libs/protocols/ftp/client/ftps"
+    "github.com/natalie-o-perret/libs/go/protocols/ftp/client"
+    "github.com/natalie-o-perret/libs/go/protocols/ftp/client/ftps"
     "log"
     "os"
 )
@@ -105,9 +105,9 @@ import (
     "log"
     "os"
 
-    "github.com/natalie-o-perret/go-libs/protocols/ftp/server"
-    "github.com/natalie-o-perret/go-libs/protocols/ftp/server/auth"
-    "github.com/natalie-o-perret/go-libs/protocols/ftp/server/fs"
+    "github.com/natalie-o-perret/libs/go/protocols/ftp/server"
+    "github.com/natalie-o-perret/libs/go/protocols/ftp/server/auth"
+    "github.com/natalie-o-perret/libs/go/protocols/ftp/server/fs"
 )
 
 func main() {

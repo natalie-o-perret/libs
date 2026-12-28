@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"testing"
 
-	gosqlquery "github.com/natalie-o-perret/go-libs/sql/query"
-	"github.com/natalie-o-perret/go-libs/sql/scan"
+	gosqlquery "github.com/natalie-o-perret/libs/go/sql/query"
+	"github.com/natalie-o-perret/libs/go/sql/scan"
 	_ "modernc.org/sqlite"
 )
 

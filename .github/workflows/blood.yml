@@ -1,9 +1,17 @@
-name: ci
+name: Blood
 
-on:
+"on":
   push:
     branches: [main]
+    paths:
+      - 'blood/**'
+      - '.github/workflows/blood.yml'
+      - '.github/scripts/blood-*'
   pull_request:
+    paths:
+      - 'blood/**'
+      - '.github/workflows/blood.yml'
+      - '.github/scripts/blood-*'
 
 permissions:
   contents: read
@@ -47,7 +55,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/zxing-build" --parallel 2
           cmake --install "$RUNNER_TEMP/zxing-build"
           cp "$RUNNER_TEMP/zxing-src/LICENSE" "$RUNNER_TEMP/toolchain/zxing/LICENSE"
-          cp .github/scripts/native-cc.sh "$RUNNER_TEMP/toolchain/blood-cc"
+          cp "$GITHUB_WORKSPACE/.github/scripts/blood-native-cc.sh" "$RUNNER_TEMP/toolchain/blood-cc"
           chmod +x "$RUNNER_TEMP/toolchain/blood-cc"
           tar -czf "$RUNNER_TEMP/zxing-native.tar.gz" -C "$RUNNER_TEMP/toolchain" zxing blood-cc
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -61,6 +69,9 @@ jobs:
   workspace:
     name: ${{ matrix.name }}
     needs: [blood, zxing]
+    defaults:
+      run:
+        working-directory: blood
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false

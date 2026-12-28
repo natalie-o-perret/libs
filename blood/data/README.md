@@ -6,8 +6,9 @@ The package has no filesystem, network or process capabilities.
 
 ## JSON pointers
 
-Ported from [`DataPointer`](https://github.com/natalie-o-perret/roc-libs/blob/1c66106f29c872c25d10ffcbcb3629b786db36bb/data/DataPointer.roc)
-and [`DataPath`](https://github.com/natalie-o-perret/roc-libs/blob/1c66106f29c872c25d10ffcbcb3629b786db36bb/data/DataPath.roc).
+Ported from Roc's [`DataPointer`](../../roc/data/DataPointer.roc)
+and [`DataPath`](../../roc/data/DataPath.roc) using the
+[original reference snapshot](../PORTING.md).
 
 | Function | Behaviour |
 | --- | --- |
@@ -82,7 +83,7 @@ See [CODECS.md](CODECS.md) for version profiles, errors and native equivalents.
 
 ## Development
 
-From this directory or the repository root:
+Run these checks in `blood/data/` or `blood/`.
 
 ```sh
 blood check

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/natalie-o-perret/go-libs/protocols/sftp/client"
+	"github.com/natalie-o-perret/libs/go/protocols/sftp/client"
 	"golang.org/x/crypto/ssh"
 )
 

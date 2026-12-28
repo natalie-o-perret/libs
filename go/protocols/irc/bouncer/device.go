@@ -4,9 +4,9 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/natalie-o-perret/go-libs/protocols/irc/bouncer/history"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/device"
-	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/bouncer/history"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/internal/device"
+	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
 )
 
 // Called after PASS validation with the delivery lock held. Resolve the

@@ -6,7 +6,7 @@ Ctcp :: [].{
 		_ => "\u(0001)${command} ${args}\u(0001)"
 	}
 
-	## The command is uppercased, like go-libs.
+	## The command is uppercased, as in the Go package.
 	decode : Str -> Try({ command : Str, args : Str }, [NotCtcp])
 	decode = |text| match Str.to_utf8(text) {
 		[0x01, .. as inner, 0x01] =>

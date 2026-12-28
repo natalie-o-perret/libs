@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/natalie-o-perret/go-libs/data/json"
-	"github.com/natalie-o-perret/go-libs/data/toml"
-	"github.com/natalie-o-perret/go-libs/data/xml"
-	"github.com/natalie-o-perret/go-libs/data/yaml"
+	"github.com/natalie-o-perret/libs/go/data/json"
+	"github.com/natalie-o-perret/libs/go/data/toml"
+	"github.com/natalie-o-perret/libs/go/data/xml"
+	"github.com/natalie-o-perret/libs/go/data/yaml"
 )
 
 type xmlFixture struct {

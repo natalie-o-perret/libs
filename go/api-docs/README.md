@@ -1,7 +1,7 @@
 # go-api-docs
 
-[![CI](https://github.com/natalie-o-perret/go-libs/actions/workflows/ci.yml/badge.svg)](https://github.com/natalie-o-perret/go-libs/actions/workflows/ci.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/natalie-o-perret/go-libs/api-docs.svg)](https://pkg.go.dev/github.com/natalie-o-perret/go-libs/api-docs)
+[![CI](https://github.com/natalie-o-perret/libs/actions/workflows/go-api-docs.yml/badge.svg)](https://github.com/natalie-o-perret/libs/actions/workflows/go-api-docs.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/natalie-o-perret/libs/go/api-docs.svg)](https://pkg.go.dev/github.com/natalie-o-perret/libs/go/api-docs)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Typed HTTP routing and OpenAPI 3.1 generation from Go structs.
@@ -20,7 +20,7 @@ library.
 ## Install
 
 ```bash
-go get github.com/natalie-o-perret/go-libs/api-docs
+go get github.com/natalie-o-perret/libs/go/api-docs
 ```
 
 ## Quick Start
@@ -31,7 +31,7 @@ package main
 import (
     "net/http"
 
-    "github.com/natalie-o-perret/go-libs/api-docs/openapi"
+    "github.com/natalie-o-perret/libs/go/api-docs/openapi"
 )
 
 type CreateTaskInput struct {
@@ -188,7 +188,7 @@ runtime generation. `goapi-gen` reports an error when it encounters one.
 Install the optional source analyser:
 
 ```bash
-go install github.com/natalie-o-perret/go-libs/api-docs/cmd/goapi-gen@latest
+go install github.com/natalie-o-perret/libs/go/api-docs/cmd/goapi-gen@latest
 goapi-gen -out openapi.json ./cmd/api
 ```
 
