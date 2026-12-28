@@ -13,13 +13,16 @@ Each directory with a `main.roc` package header is its own Roc package.
 | [`tui`](tui) | `Tui` | Pure keys/mouse input, line editing, styled screens, gradients and tables |
 | [`protocols/ftp`](protocols/ftp) | `Ftp` | FTP replies, commands and data connection addresses |
 | [`protocols/http`](protocols/http) | `Http` | Pure form encoding, Link fields and retry policy |
-| [`protocols/irc`](protocols/irc) | `Irc` | IRC messages, client/server sessions and a single-network bouncer core |
+| [`protocols/irc`](protocols/irc) | `Irc` | IRC messages, sessions and runnable local client, server and bouncer |
 | [`protocols/mail`](protocols/mail) | `Mail` | SMTP/POP3 commands and replies, bounded dot framing, message headers and UTF-8 MIME text |
 | [`protocols/sftp`](protocols/sftp) | `Sftp` | SFTP v3 framing, attributes and typed file/directory requests and replies |
 | [`protocols/torrent`](protocols/torrent) | `Torrent` | BitTorrent bencode, metainfo, trackers and peer wire |
 
-The repository is private, so Roc can't download its release bundles by URL.
-Use a path dependency for now:
+## Installation
+
+Clone this repository beside your application. Use the package's `main.roc`
+as a path dependency and keep the checkout together. IRC and mail import
+Base64 from the sibling data package.
 
 ```roc
 app [main!] {
@@ -29,6 +32,22 @@ app [main!] {
 
 import data.JsonPrettifier
 ```
+
+## Standalone library bundles
+
+Run `./scripts/bundle.sh` with Roc 0.1.0, a POSIX shell and zstd-capable tar.
+The script builds all nine packages in temporary directories, tests each
+extracted archive and writes the verified files under `dist/<package>/`.
+Pass a different output directory as the first argument if needed.
+
+For IRC and mail, the script puts the shared Base64 module inside the archive.
+Use this script when distributing those packages. Running `roc bundle main.roc`
+directly inside them cannot include their sibling dependency.
+
+Extract a bundle and point your app at its `main.roc`, or host the archive
+unchanged and use its full URL as the dependency. Keep the content-derived
+filename. CI rebuilds twice and compares the archives. The script publishes
+nothing. App entry points and test harnesses stay in the checkout.
 
 ## Development
 
