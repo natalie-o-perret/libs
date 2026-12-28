@@ -108,7 +108,6 @@ Example `ircd.toml`:
 [server]
 name    = "irc.example.com"
 network = "ExampleNet"
-listen  = ":6667"
 tls_listen = ":6697"
 tls_cert_file = "cert.pem"
 tls_key_file = "key.pem"
@@ -175,18 +174,60 @@ Set `password` under `[[bouncer.network]]` for a protected upstream.
 - All bouncer users share each configured upstream identity and its history.
   Use separate instances and files for unrelated users. A bcrypt hash is accepted
   in `[[bouncer.user]].password`. Use a private directory for configs and history.
-- Set `tls_listen`, `tls_cert` and `tls_key` under `[bouncer]` for an additional
-  downstream TLS listener. Use `tls = true` on remote upstream networks.
+- Use TLS for remote clients and remote upstreams. The configuration below
+  keeps both connections encrypted.
 - With `auto_connect = false` the first authenticated attach starts the upstream.
   Detaching leaves it running. Lost connections retry after 15 seconds.
 - History defaults to memory. SQLite keeps a bounded backlog per network and
   target across restarts. Private chat targets are also restored.
-  Configure channels for automatic rejoin. A reattached client without
+  The bouncer saves confirmed nickname changes and memberships, removes
+  parted or kicked channels and waits for a new JOIN before channel replay.
+  Configured auto-joins still apply on every connection. Channel keys are
+  never saved. A reattached client without
   CHATHISTORY receives up to 50 recent messages per active target, including
   previously seen messages. CHATHISTORY clients request the windows they need.
 
-Run `make bins && python3 integration/chat.py` for the local three-programme test.
-It verifies login, nickname changes, direct and channel messages and replay.
+### TLS on both connections
+
+For TLS only, set `tls_listen` and omit `listen`. Neither daemon opens an
+implicit plaintext port in this mode. To also accept local plaintext, specify
+a loopback `listen` explicitly. The server example above uses TLS only.
+For the bouncer, make these changes to the corresponding sections above.
+
+```toml
+[bouncer]
+tls_listen = ":6698"
+tls_cert = "bouncer-chain.pem"
+tls_key = "bouncer-key.pem"
+
+[[bouncer.network]]
+name = "local"
+server = "irc.example.com:6697"
+nick = "alice"
+tls = true
+tls_ca_file = "server-ca.pem"
+auto_connect = true
+```
+
+Connect with `IRC_PASSWORD` set to the bouncer credentials.
+
+```sh
+bin/irc -server bouncer.example.com:6698 -tls -ca-file bouncer-ca.pem -nick alice
+```
+
+Omit `tls_ca_file` and `-ca-file` for system trust. A supplied PEM bundle
+replaces system trust for that connection. Each certificate must cover the
+address used to dial. A CA setting without TLS fails at startup.
+
+Keep each SQLite file in a private directory. Use a fresh database if a network
+name is reassigned to another person or server. Saved nicknames and memberships
+require the original server and configured nick, but message history uses the
+network name. A keyed or invite-only channel may need a manual rejoin.
+
+Run `make bins && python3 integration/chat.py` with OpenSSL installed. The test
+runs all three programmes with plaintext loopback and with TLS on both hops.
+It checks private trust, login, nickname changes, rejoin and direct and
+channel replay after a restart with an unchanged configuration.
 
 ### Quick-start: ircx (XDCC downloader)
 

@@ -56,6 +56,7 @@ func main() {
 			Name:        n.Name,
 			Server:      n.Server,
 			TLS:         n.TLS,
+			TLSCAFile:   n.TLSCAFile,
 			Nick:        n.Nick,
 			User:        n.User,
 			RealName:    n.RealName,
