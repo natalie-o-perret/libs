@@ -40,7 +40,7 @@ func exerciseTransfers(t *testing.T, mode string) {
 		t.Run(op, func(t *testing.T) {
 			dir := t.TempDir()
 			const content = "hello"
-			check(t, os.WriteFile(filepath.Join(dir, "one.txt"), []byte(content), 0600))
+			check(t, os.WriteFile(filepath.Join(dir, "one.txt"), []byte(content), 0o600))
 			users := auth.NewStatic()
 			users.Add("local", "probe")
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -112,7 +112,7 @@ func exerciseTransfers(t *testing.T, mode string) {
 					t.Errorf("got %q and reply %d", got, reply.Code)
 				}
 			case "empty file":
-				check(t, os.WriteFile(filepath.Join(dir, "empty"), nil, 0600))
+				check(t, os.WriteFile(filepath.Join(dir, "empty"), nil, 0o600))
 				r, finish, err := c.Retr("empty")
 				check(t, err)
 				got, err := io.ReadAll(r)

@@ -31,40 +31,40 @@ The plaintext example connects to the loopback server below. Set `FTP_PASSWORD` 
 package main
 
 import (
-	"errors"
-	"io"
-	"log"
-	"os"
+    "errors"
+    "io"
+    "log"
+    "os"
 
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/client"
+    "github.com/natalie-o-perret/go-libs/protocols/ftp/client"
 )
 
 func main() {
-	c, err := client.New(client.Config{
-		Addr: "127.0.0.1:2121",
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer c.Close()
+    c, err := client.New(client.Config{
+        Addr: "127.0.0.1:2121",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer c.Close()
 
-	if err := c.Login("alice", os.Getenv("FTP_PASSWORD"), ""); err != nil {
-		log.Fatal(err)
-	}
+    if err := c.Login("alice", os.Getenv("FTP_PASSWORD"), ""); err != nil {
+        log.Fatal(err)
+    }
 
-	if err := c.Type("I"); err != nil {
-		log.Fatal(err)
-	}
-	rc, done, err := c.Retr("pub/readme.txt")
-	if err != nil {
-		log.Fatal(err)
-	}
-	_, readErr := io.Copy(os.Stdout, rc)
-	closeErr := rc.Close()
-	_, finishErr := done()
-	if err := errors.Join(readErr, closeErr, finishErr); err != nil {
-		log.Fatal(err)
-	}
+    if err := c.Type("I"); err != nil {
+        log.Fatal(err)
+    }
+    rc, done, err := c.Retr("pub/readme.txt")
+    if err != nil {
+        log.Fatal(err)
+    }
+    _, readErr := io.Copy(os.Stdout, rc)
+    closeErr := rc.Close()
+    _, finishErr := done()
+    if err := errors.Join(readErr, closeErr, finishErr); err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
@@ -74,25 +74,25 @@ Use explicit FTPS for a remote server that supports AUTH TLS.
 package main
 
 import (
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/client"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/client/ftps"
-	"log"
-	"os"
+    "github.com/natalie-o-perret/go-libs/protocols/ftp/client"
+    "github.com/natalie-o-perret/go-libs/protocols/ftp/client/ftps"
+    "log"
+    "os"
 )
 
 func main() {
-	c, err := ftps.Connect(ftps.Config{
-		Config: client.Config{
-			Addr: "ftp.example.com:21", User: "alice", Password: os.Getenv("FTP_PASSWORD"),
-			TLSConfig: ftps.DefaultTLSConfig("ftp.example.com"),
-		},
-		Explicit:           true,
-		ProtectDataChannel: true,
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer c.Close()
+    c, err := ftps.Connect(ftps.Config{
+        Config: client.Config{
+            Addr: "ftp.example.com:21", User: "alice", Password: os.Getenv("FTP_PASSWORD"),
+            TLSConfig: ftps.DefaultTLSConfig("ftp.example.com"),
+        },
+        Explicit:           true,
+        ProtectDataChannel: true,
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer c.Close()
 }
 ```
 
@@ -102,31 +102,31 @@ func main() {
 package main
 
 import (
-	"log"
-	"os"
+    "log"
+    "os"
 
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server/auth"
-	"github.com/natalie-o-perret/go-libs/protocols/ftp/server/fs"
+    "github.com/natalie-o-perret/go-libs/protocols/ftp/server"
+    "github.com/natalie-o-perret/go-libs/protocols/ftp/server/auth"
+    "github.com/natalie-o-perret/go-libs/protocols/ftp/server/fs"
 )
 
 func main() {
-	users := auth.NewStatic()
-	password := os.Getenv("FTP_PASSWORD")
-	if password == "" {
-		log.Fatal("set FTP_PASSWORD")
-	}
-	users.Add("alice", password)
-	srv, err := server.New(server.Config{
-		Name:          "my-ftp",
-		Listen:        "127.0.0.1:2121",
-		Authenticator: users,
-		Filesystem:    fs.NewOS("/srv/ftp"),
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	log.Fatal(srv.ListenAndServe())
+    users := auth.NewStatic()
+    password := os.Getenv("FTP_PASSWORD")
+    if password == "" {
+        log.Fatal("set FTP_PASSWORD")
+    }
+    users.Add("alice", password)
+    srv, err := server.New(server.Config{
+        Name:          "my-ftp",
+        Listen:        "127.0.0.1:2121",
+        Authenticator: users,
+        Filesystem:    fs.NewOS("/srv/ftp"),
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    log.Fatal(srv.ListenAndServe())
 }
 ```
 

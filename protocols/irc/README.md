@@ -21,7 +21,7 @@ A client, server, and bouncer implementation for IRC in Go.
 | **`server/`**           | Full ircd: channel modes, user modes, WHOIS/WHO/WHOWAS, OPER/KILL, WALLOPS, IRCv3                   |
 | **`server/mode/`**      | Channel and user mode set management with list modes (+b/+e/+I)                                     |
 | **`bouncer/`**          | Multi-upstream multi-downstream IRC bouncer with history replay and cap bridging                    |
-| **`bouncer/history/`**  | Memory and SQLite stores, queryable by time window                                     |
+| **`bouncer/history/`**  | Memory and SQLite stores, queryable by time window                                                  |
 | **`config/`**           | TOML config loading with validation and defaults                                                    |
 | **`internal/ringbuf/`** | Generic thread-safe ring buffer                                                                     |
 

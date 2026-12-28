@@ -60,11 +60,11 @@ func TestRootedOperations(t *testing.T) {
 func TestRootedPaths(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "root")
-	if err := os.Mkdir(root, 0700); err != nil {
+	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	fs := New(root)
-	if err := os.WriteFile(filepath.Join(dir, "outside"), []byte("test"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "outside"), []byte("test"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fs.Stat("../outside"); err == nil {

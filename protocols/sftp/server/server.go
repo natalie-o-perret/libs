@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
+	posixpath "path"
 	"strings"
 	"sync"
 	"time"
@@ -266,7 +266,7 @@ func (s *Server) Serve(ch io.ReadWriteCloser) error {
 				_ = s.sendStatus(ch, id, sftp.StatusBadMessage, "invalid REALPATH")
 				continue
 			}
-			name = path.Clean("/" + name)
+			name = posixpath.Clean("/" + name)
 			payload := sftp.AppendUint32(nil, uint32(id))
 			payload = sftp.AppendUint32(payload, 1)
 			payload = sftp.AppendString(payload, name)

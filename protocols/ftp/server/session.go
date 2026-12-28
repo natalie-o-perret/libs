@@ -529,14 +529,15 @@ func (s *session) acceptData() (net.Conn, error) {
 	defer s.closePassive()
 	var conn net.Conn
 	var err error
-	if s.passive.ln != nil {
+	switch {
+	case s.passive.ln != nil:
 		if ln, ok := s.passive.ln.(*net.TCPListener); ok {
 			_ = ln.SetDeadline(time.Now().Add(s.srv.cfg.ReadTimeout))
 		}
 		conn, err = s.passive.ln.Accept()
-	} else if s.passive.remote != "" {
+	case s.passive.remote != "":
 		conn, err = net.DialTimeout("tcp", s.passive.remote, s.srv.cfg.ReadTimeout)
-	} else {
+	default:
 		return nil, fmt.Errorf("no data channel")
 	}
 	if err != nil {

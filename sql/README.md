@@ -15,9 +15,9 @@ Use the latest patched stable Go release.
 
 ## Packages
 
-| Package | Description                                                                            |
-|---------|----------------------------------------------------------------------------------------|
-| `scan`  | `Mapper[T]` -- explicit, zero-reflection column -> field bindings                      |
+| Package | Description                                                                                            |
+|---------|--------------------------------------------------------------------------------------------------------|
+| `scan`  | `Mapper[T]` -- explicit, zero-reflection column -> field bindings                                      |
 | `query` | `Query[T]`, `QueryEach[T]`, `QueryAll[T]`, `QueryOne[T]`, `Exec`, `WithTx[T]` -- typed query execution |
 
 ## Quick start

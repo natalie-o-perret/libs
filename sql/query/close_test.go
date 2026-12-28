@@ -17,7 +17,7 @@ type closeConnector struct{ failure error }
 
 func (c closeConnector) Driver() driver.Driver { return c }
 func (c closeConnector) Open(_ string) (driver.Conn, error) {
-	return closeConn{failure: c.failure}, nil
+	return closeConn(c), nil
 }
 func (c closeConnector) Connect(_ context.Context) (driver.Conn, error) { return c.Open("") }
 
@@ -69,7 +69,8 @@ func (q closedQuerier) QueryContext(ctx context.Context, stmt string, args ...an
 	if err != nil {
 		return nil, err
 	}
-	return rows, rows.Close()
+	err = rows.Close()
+	return rows, err
 }
 
 func TestQueryEachClosedBeforeColumns(t *testing.T) {

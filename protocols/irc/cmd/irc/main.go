@@ -59,7 +59,7 @@ func run(cfg client.Config, channel string, input io.Reader, output io.Writer) e
 	ended := make(chan error, 1)
 	var once sync.Once
 	c.On("*", func(_ *client.Client, m *irc.Message) {
-		fmt.Fprintln(output, printable(m.String()))
+		_, _ = fmt.Fprintln(output, printable(m.String()))
 		switch m.Command {
 		case "001":
 			once.Do(func() { ready <- nil })

@@ -42,7 +42,7 @@ func serve(t *testing.T, root string) net.Conn {
 
 func TestRealpathAndDirectory(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "one.txt"), []byte("hello"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "one.txt"), []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stream := serve(t, root)

@@ -54,7 +54,7 @@ func TestOpenSSH(t *testing.T) {
 	}
 	dir := t.TempDir()
 	file := filepath.Join(dir, "one.txt")
-	check(t, os.WriteFile(file, []byte("hello"), 0600))
+	check(t, os.WriteFile(file, []byte("hello"), 0o600))
 	atime, mtime := time.Unix(1700000000, 0), time.Unix(1700000055, 0)
 	check(t, os.Chtimes(file, atime, mtime))
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
