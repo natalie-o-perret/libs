@@ -29,6 +29,7 @@ type Channel interface {
 type Client struct {
 	ch        Channel
 	nextID    func() sftp.RequestID
+	writeMu   sync.Mutex
 	pendMu    sync.Mutex
 	pending   map[sftp.RequestID]chan sftp.Packet
 	readErr   error
@@ -109,11 +110,20 @@ func (c *Client) do(ctx context.Context, t sftp.Type, payload []byte) (sftp.Pack
 	id := c.nextID()
 	reply := make(chan sftp.Packet, 1)
 	c.pendMu.Lock()
+	if c.readErr != nil {
+		err := c.readErr
+		c.pendMu.Unlock()
+		return sftp.Packet{}, err
+	}
 	c.pending[id] = reply
 	c.pendMu.Unlock()
 	full := sftp.AppendUint32(nil, uint32(id))
 	full = append(full, payload...)
-	if err := sftp.WritePacket(c.ch, t, full); err != nil {
+	// Keep each packet header and body together across concurrent callers.
+	c.writeMu.Lock()
+	err := sftp.WritePacket(c.ch, t, full)
+	c.writeMu.Unlock()
+	if err != nil {
 		c.pendMu.Lock()
 		delete(c.pending, id)
 		c.pendMu.Unlock()
@@ -136,6 +146,7 @@ func (c *Client) do(ctx context.Context, t sftp.Type, payload []byte) (sftp.Pack
 func (c *Client) open(ctx context.Context, path string, pFlags uint32) (string, error) {
 	payload := sftp.AppendString(nil, path)
 	payload = sftp.AppendUint32(payload, pFlags)
+	payload = sftp.AppendUint32(payload, 0) // empty v3 ATTRS
 	pkt, err := c.do(ctx, sftp.TypeOpen, payload)
 	if err != nil {
 		return "", err
@@ -256,7 +267,13 @@ func (c *Client) stat(ctx context.Context, path string, t sftp.Type) (sftp.FileA
 		_, code, msg, _ := sftp.DecodeStatus(pkt.Payload)
 		return sftp.FileAttr{}, &StatusError{Code: code, Msg: msg}
 	}
-	a, _, err := sftp.DecodeAttrs(pkt.Payload, 4)
+	if pkt.Type != sftp.TypeAttrs {
+		return sftp.FileAttr{}, fmt.Errorf("sftp: STAT: unexpected reply %d", pkt.Type)
+	}
+	a, end, err := sftp.DecodeAttrs(pkt.Payload, 4)
+	if err == nil && end != len(pkt.Payload) {
+		return sftp.FileAttr{}, errors.New("sftp: trailing ATTRS data")
+	}
 	return a, err
 }
 
@@ -288,34 +305,58 @@ func (c *Client) ReadDir(ctx context.Context, dir string) ([]DirEntry, error) {
 			return nil, err
 		}
 		if pkt.Type == sftp.TypeStatus {
-			_, code, _, _ := sftp.DecodeStatus(pkt.Payload)
+			_, code, msg, err := sftp.DecodeStatus(pkt.Payload)
+			if err != nil {
+				return nil, err
+			}
 			if code == sftp.StatusEOF {
 				break
 			}
-			return nil, &StatusError{Code: code}
+			return nil, &StatusError{Code: code, Msg: msg}
 		}
-		off := 4
-		for off < len(pkt.Payload) {
-			name, next, err := sftp.ReadString(pkt.Payload, off)
-			if err != nil {
-				return nil, err
-			}
-			off = next
-			_, next, err = sftp.ReadString(pkt.Payload, off)
-			if err != nil {
-				return nil, err
-			}
-			off = next
-			a, next, err := sftp.DecodeAttrs(pkt.Payload, off)
-			if err != nil {
-				return nil, err
-			}
-			off = next
-			if name == "." || name == ".." {
-				continue
-			}
-			entries = append(entries, DirEntry{Name: name, Attr: a})
+		entries, err = decodeNames(pkt, entries)
+		if err != nil {
+			return nil, err
 		}
+	}
+	return entries, nil
+}
+
+func decodeNames(pkt sftp.Packet, entries []DirEntry) ([]DirEntry, error) {
+	if pkt.Type != sftp.TypeName {
+		return nil, fmt.Errorf("sftp: READDIR: unexpected reply %d", pkt.Type)
+	}
+	count, off, err := sftp.ReadUint32(pkt.Payload, 4)
+	if err != nil {
+		return nil, err
+	}
+	// Two string lengths and an attribute flag word are always present.
+	if count == 0 || uint64(count)*12 > uint64(len(pkt.Payload)-off) {
+		return nil, errors.New("sftp: invalid NAME count")
+	}
+	for i := uint32(0); i < count; i++ {
+		name, next, err := sftp.ReadString(pkt.Payload, off)
+		if err != nil {
+			return nil, err
+		}
+		off = next
+		_, next, err = sftp.ReadString(pkt.Payload, off)
+		if err != nil {
+			return nil, err
+		}
+		off = next
+		a, next, err := sftp.DecodeAttrs(pkt.Payload, off)
+		if err != nil {
+			return nil, err
+		}
+		off = next
+		if name == "." || name == ".." {
+			continue
+		}
+		entries = append(entries, DirEntry{Name: name, Attr: a})
+	}
+	if off != len(pkt.Payload) {
+		return nil, errors.New("sftp: trailing NAME data")
 	}
 	return entries, nil
 }

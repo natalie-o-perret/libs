@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/transport"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/server/mode"
 	"golang.org/x/crypto/bcrypt"
@@ -55,6 +56,7 @@ type Session struct {
 	asyncWrite bool
 
 	// Registration fields
+	passwordOK bool
 	nick       string
 	user       string
 	host       string
@@ -778,8 +780,8 @@ func (c *Config) setDefaults() {
 	if c.Network == "" {
 		c.Network = "LocalNet"
 	}
-	if c.Listen == "" {
-		c.Listen = ":6667"
+	if c.Listen == "" && c.TLSListen == "" {
+		c.Listen = "127.0.0.1:6667"
 	}
 	if c.PingInterval <= 0 {
 		c.PingInterval = 90 * time.Second
@@ -854,43 +856,34 @@ func (srv *Server) ListenAndServe() error {
 	if err := srv.validateConfig(); err != nil {
 		return err
 	}
-	errCh := make(chan error, 2)
-
-	ln, err := net.Listen("tcp", srv.cfg.Listen)
+	listeners, err := transport.Listen(srv.cfg.Listen, srv.cfg.TLSListen, srv.cfg.TLSConfig)
 	if err != nil {
-		return fmt.Errorf("server: listen %s: %w", srv.cfg.Listen, err)
+		return err
 	}
-	srv.trackListener(ln)
-	srv.log.Info("IRC server listening", "addr", srv.cfg.Listen)
-	go func() { errCh <- srv.acceptLoop(ln, false) }()
-
-	if srv.cfg.TLSListen != "" && srv.cfg.TLSConfig != nil {
-		tlsLn, err := tls.Listen("tcp", srv.cfg.TLSListen, srv.cfg.TLSConfig)
-		if err != nil {
-			_ = ln.Close()
-			return fmt.Errorf("server: tls listen %s: %w", srv.cfg.TLSListen, err)
-		}
-		srv.trackListener(tlsLn)
-		srv.log.Info("IRC/TLS server listening", "addr", srv.cfg.TLSListen)
-		go func() { errCh <- srv.acceptLoop(tlsLn, true) }()
+	errCh := make(chan error, len(listeners))
+	for _, ln := range listeners {
+		defer func() { _ = ln.Close() }()
+		srv.trackListener(ln.Listener)
+		srv.log.Info("listening", "addr", ln.Addr(), "tls", ln.Secure)
+		go func() { errCh <- srv.acceptLoop(ln.Listener, ln.Secure) }()
 	}
-
 	return <-errCh
 }
 
-// ListenRandom binds to a random port on the configured listen address
-// (or 127.0.0.1:0 if Listen is empty) and returns the actual address.
+// ListenRandom binds one configured listener, using TLS for a TLS-only server.
+// Specify port 0 for an ephemeral port.
 // Call ServeListener to start accepting connections.
 func (srv *Server) ListenRandom() (string, error) {
 	if err := srv.validateConfig(); err != nil {
 		return "", err
 	}
-	listen := srv.cfg.Listen
-	if listen == "" {
-		listen = "127.0.0.1:0"
+	var ln net.Listener
+	var err error
+	if srv.cfg.Listen == "" {
+		ln, err = tls.Listen("tcp", srv.cfg.TLSListen, srv.cfg.TLSConfig)
+	} else {
+		ln, err = net.Listen("tcp", srv.cfg.Listen)
 	}
-	// Replace :0 or keep as-is if it already has a specific port
-	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return "", fmt.Errorf("server: listen: %w", err)
 	}
@@ -934,7 +927,9 @@ func (srv *Server) acceptLoop(ln net.Listener, secure bool) error {
 		current := srv.clientsCurrent.Add(1)
 		if srv.cfg.MaxClients > 0 && int(current) > srv.cfg.MaxClients {
 			srv.clientsCurrent.Add(-1)
-			_, _ = conn.Write([]byte("ERROR :Server is full\r\n"))
+			if !secure {
+				_, _ = conn.Write([]byte("ERROR :Server is full\r\n"))
+			}
 			_ = conn.Close()
 			continue
 		}
@@ -944,6 +939,7 @@ func (srv *Server) acceptLoop(ln net.Listener, secure bool) error {
 
 func (srv *Server) startSession(conn net.Conn, secure bool) {
 	if tlsConn, ok := conn.(*tls.Conn); ok {
+		secure = true
 		_ = tlsConn.SetDeadline(time.Now().Add(10 * time.Second))
 		if err := tlsConn.Handshake(); err != nil {
 			_ = conn.Close()
@@ -1027,7 +1023,7 @@ func (srv *Server) handleSession(s *Session) {
 }
 
 func (srv *Server) removeSession(s *Session) {
-	if s.nick != "" {
+	if s.state == StateRegistered && s.nick != "" {
 		// Record in whowas
 		srv.whowasMu.Lock()
 		_, host := s.identity()

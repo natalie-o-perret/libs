@@ -1,5 +1,5 @@
 // Package sftp implements the SSH File Transfer Protocol as defined
-// by draft-ietf-secsh-filexfer-13. It exposes wire-level message
+// by draft-ietf-secsh-filexfer-02 (version 3). It exposes wire-level message
 // types and constants, used by both the client and server
 // sub-packages.
 //
@@ -15,7 +15,7 @@ const (
 	// 1-2 are initialization messages.
 	TypeInit    Type = 1
 	TypeVersion Type = 2
-	// 3-19 are file messages.
+	// 3-20 are file messages.
 	TypeOpen     Type = 3
 	TypeClose    Type = 4
 	TypeRead     Type = 5
@@ -29,10 +29,11 @@ const (
 	TypeRemove   Type = 13
 	TypeMkdir    Type = 14
 	TypeRmdir    Type = 15
-	TypeRename   Type = 16
-	TypeReadlink Type = 21
-	TypeSymlink  Type = 20
+	TypeRealpath Type = 16
 	TypeStat     Type = 17
+	TypeRename   Type = 18
+	TypeReadlink Type = 19
+	TypeSymlink  Type = 20
 	// 101-107 are reply messages.
 	TypeStatus   Type = 101
 	TypeHandle   Type = 102

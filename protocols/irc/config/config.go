@@ -80,6 +80,7 @@ type NetworkConfig struct {
 	Name        string   `toml:"name"`
 	Server      string   `toml:"server"`
 	TLS         bool     `toml:"tls"`
+	TLSCAFile   string   `toml:"tls_ca_file"`
 	Nick        string   `toml:"nick"`
 	User        string   `toml:"user"`
 	RealName    string   `toml:"realname"`
@@ -121,8 +122,8 @@ func (c *Config) validate() error {
 	}
 	if c.Server != nil {
 		s := c.Server
-		if (s.TLSCertFile == "") != (s.TLSKeyFile == "") {
-			return fmt.Errorf("tls_cert_file and tls_key_file must be configured together")
+		if (s.TLSCertFile == "") != (s.TLSKeyFile == "") || (s.TLSListen == "") != (s.TLSCertFile == "") {
+			return fmt.Errorf("tls_listen, tls_cert_file and tls_key_file must be configured together")
 		}
 		seen := make(map[string]bool)
 		passwordCost := -1
@@ -158,9 +159,50 @@ func (c *Config) validate() error {
 		}
 	}
 	if c.Bouncer != nil {
-		for _, network := range c.Bouncer.Networks {
+		b := c.Bouncer
+		if (b.TLSListen != "") != (b.TLSCert != "" && b.TLSKey != "") || (b.TLSCert == "") != (b.TLSKey == "") {
+			return fmt.Errorf("tls_listen, tls_cert and tls_key must be configured together")
+		}
+		if len(b.Users) == 0 || len(b.Networks) == 0 {
+			return fmt.Errorf("bouncer requires at least one user and network")
+		}
+		if b.History.Limit < 0 {
+			return fmt.Errorf("negative history limit")
+		}
+		switch b.History.Backend {
+		case "", "memory":
+		case "sqlite":
+			if b.History.DSN == "" {
+				return fmt.Errorf("sqlite requires a history dsn")
+			}
+		default:
+			return fmt.Errorf("unknown history backend %q", b.History.Backend)
+		}
+		names := map[string]bool{}
+		for _, user := range b.Users {
+			key := strings.ToLower(user.Name)
+			if key == "" || user.Password == "" || strings.ContainsAny(key, " /:\r\n") || names[key] {
+				return fmt.Errorf("invalid or duplicate bouncer user %q", user.Name)
+			}
+			if strings.HasPrefix(user.Password, "$2") {
+				if _, err := bcrypt.Cost([]byte(user.Password)); err != nil {
+					return fmt.Errorf("invalid password hash for user %q", user.Name)
+				}
+			}
+			names[key] = true
+		}
+		clear(names)
+		for _, network := range b.Networks {
+			key := strings.ToLower(network.Name)
+			if key == "" || network.Server == "" || strings.ContainsAny(key, " /:\r\n") || names[key] {
+				return fmt.Errorf("invalid or duplicate bouncer network %q", network.Name)
+			}
+			names[key] = true
 			if (network.SASLUser == "") != (network.SASLPass == "") {
 				return fmt.Errorf("network %q requires both sasl_user and sasl_pass", network.Name)
+			}
+			if network.TLSCAFile != "" && !network.TLS {
+				return fmt.Errorf("network %q requires TLS for tls_ca_file", network.Name)
 			}
 			if network.SASLUser != "" && !network.TLS {
 				return fmt.Errorf("network %q requires TLS for SASL PLAIN", network.Name)
@@ -182,8 +224,8 @@ func (c *Config) applyDefaults() {
 		if s.Network == "" {
 			s.Network = "LocalNet"
 		}
-		if s.Listen == "" {
-			s.Listen = ":6667"
+		if s.Listen == "" && s.TLSListen == "" {
+			s.Listen = "127.0.0.1:6667"
 		}
 		if s.PingInterval == 0 {
 			s.PingInterval = 90 * time.Second
@@ -194,8 +236,8 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Bouncer != nil {
 		b := c.Bouncer
-		if b.Listen == "" {
-			b.Listen = ":6668"
+		if b.Listen == "" && b.TLSListen == "" {
+			b.Listen = "127.0.0.1:6668"
 		}
 		if b.History.Limit == 0 {
 			b.History.Limit = 500

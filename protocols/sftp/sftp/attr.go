@@ -17,16 +17,18 @@ type FileAttr struct {
 	Atime time.Time
 }
 
-// AttributeFlag bits follow draft-ietf-secsh-filexfer-13 § 6.4.
+// AttributeFlag bits follow draft-ietf-secsh-filexfer-02 § 5.
 const (
-	attrSize   uint32 = 0x00000001
-	attrUIDGID uint32 = 0x00000002
-	attrMode   uint32 = 0x00000004
-	attrMtime  uint32 = 0x00000008
-	attrAtime  uint32 = 0x00000010
+	attrSize     uint32 = 0x00000001
+	attrUIDGID   uint32 = 0x00000002
+	attrMode     uint32 = 0x00000004
+	attrTimes    uint32 = 0x00000008
+	attrExtended uint32 = 0x80000000
 )
 
-// Encode serializes a FileAttr into the SSH_FXP_ATTRS wire form.
+// Encode serialises a FileAttr into the SSH_FXP_ATTRS wire form.
+// Version 3 sends both timestamps under one flag. When the backend provides
+// only one timestamp, use it for both instead of dropping the known value.
 func (a FileAttr) Encode() []byte {
 	var flags uint32
 	buf := make([]byte, 0, 32)
@@ -39,11 +41,14 @@ func (a FileAttr) Encode() []byte {
 	if a.Mode != 0 {
 		flags |= attrMode
 	}
-	if !a.Mtime.IsZero() {
-		flags |= attrMtime
+	if a.Atime.IsZero() {
+		a.Atime = a.Mtime
+	}
+	if a.Mtime.IsZero() {
+		a.Mtime = a.Atime
 	}
 	if !a.Atime.IsZero() {
-		flags |= attrAtime
+		flags |= attrTimes
 	}
 	buf = AppendUint32(buf, flags)
 	if flags&attrSize != 0 {
@@ -56,11 +61,9 @@ func (a FileAttr) Encode() []byte {
 	if flags&attrMode != 0 {
 		buf = AppendUint32(buf, a.Mode)
 	}
-	if flags&attrMtime != 0 {
-		buf = AppendUint32(buf, uint32(a.Mtime.Unix()))
-	}
-	if flags&attrAtime != 0 {
+	if flags&attrTimes != 0 {
 		buf = AppendUint32(buf, uint32(a.Atime.Unix()))
+		buf = AppendUint32(buf, uint32(a.Mtime.Unix()))
 	}
 	return buf
 }
@@ -70,6 +73,9 @@ func DecodeAttrs(buf []byte, off int) (FileAttr, int, error) {
 	flags, next, err := ReadUint32(buf, off)
 	if err != nil {
 		return FileAttr{}, 0, err
+	}
+	if flags & ^(attrSize|attrUIDGID|attrMode|attrTimes|attrExtended) != 0 {
+		return FileAttr{}, 0, errors.New("sftp: unknown v3 attribute flags")
 	}
 	var a FileAttr
 	if flags&attrSize != 0 {
@@ -94,21 +100,37 @@ func DecodeAttrs(buf []byte, off int) (FileAttr, int, error) {
 			return FileAttr{}, 0, err
 		}
 	}
-	if flags&attrMtime != 0 {
-		var t uint32
-		t, next, err = ReadUint32(buf, next)
+	if flags&attrTimes != 0 {
+		var access, modified uint32
+		access, next, err = ReadUint32(buf, next)
 		if err != nil {
 			return FileAttr{}, 0, err
 		}
-		a.Mtime = time.Unix(int64(t), 0)
+		modified, next, err = ReadUint32(buf, next)
+		if err != nil {
+			return FileAttr{}, 0, err
+		}
+		a.Atime = time.Unix(int64(access), 0)
+		a.Mtime = time.Unix(int64(modified), 0)
 	}
-	if flags&attrAtime != 0 {
-		var t uint32
-		t, next, err = ReadUint32(buf, next)
+	// Extensions are optional name/data pairs. Consume them to keep the
+	// next directory entry aligned even though FileAttr does not expose them.
+	if flags&attrExtended != 0 {
+		var count uint32
+		count, next, err = ReadUint32(buf, next)
 		if err != nil {
 			return FileAttr{}, 0, err
 		}
-		a.Atime = time.Unix(int64(t), 0)
+		for ; count > 0; count-- {
+			_, next, err = ReadString(buf, next)
+			if err != nil {
+				return FileAttr{}, 0, err
+			}
+			_, next, err = ReadString(buf, next)
+			if err != nil {
+				return FileAttr{}, 0, err
+			}
+		}
 	}
 	return a, next, nil
 }

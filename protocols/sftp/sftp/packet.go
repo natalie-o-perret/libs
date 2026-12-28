@@ -52,12 +52,12 @@ func WritePacket(w io.Writer, t Type, payload []byte) error {
 // ReadString reads a length-prefixed string from buf at offset off.
 // The returned slice aliases the input.
 func ReadString(buf []byte, off int) (s string, next int, err error) {
-	if off+4 > len(buf) {
+	if off < 0 || off > len(buf)-4 {
 		return "", 0, fmt.Errorf("sftp: read string: short buffer")
 	}
 	n := binary.BigEndian.Uint32(buf[off : off+4])
 	off += 4
-	if off+int(n) > len(buf) {
+	if uint64(n) > uint64(len(buf)-off) {
 		return "", 0, fmt.Errorf("sftp: read string: short buffer")
 	}
 	return string(buf[off : off+int(n)]), off + int(n), nil
@@ -75,7 +75,7 @@ func AppendString(buf []byte, s string) []byte {
 
 // ReadUint32 reads a big-endian uint32 at off.
 func ReadUint32(buf []byte, off int) (uint32, int, error) {
-	if off+4 > len(buf) {
+	if off < 0 || off > len(buf)-4 {
 		return 0, 0, fmt.Errorf("sftp: read u32: short buffer")
 	}
 	return binary.BigEndian.Uint32(buf[off : off+4]), off + 4, nil
@@ -90,7 +90,7 @@ func AppendUint32(buf []byte, v uint32) []byte {
 
 // ReadUint64 reads a big-endian uint64 at off.
 func ReadUint64(buf []byte, off int) (uint64, int, error) {
-	if off+8 > len(buf) {
+	if off < 0 || off > len(buf)-8 {
 		return 0, 0, fmt.Errorf("sftp: read u64: short buffer")
 	}
 	return binary.BigEndian.Uint64(buf[off : off+8]), off + 8, nil

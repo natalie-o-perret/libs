@@ -5,10 +5,9 @@
 //
 // It provides two packages:
 //
-//   - [github.com/natalie-o-perret/go-libs/sql/scan]: Mapper[T] — explicit column → field bindings
-//   - [github.com/natalie-o-perret/go-libs/sql/query]: Query[T], QueryOne[T], QueryAll[T], Exec, WithTx[T]
+//   - [github.com/natalie-o-perret/go-libs/sql/scan]: Mapper[T] for explicit column bindings
+//   - [github.com/natalie-o-perret/go-libs/sql/query]: Query[T], QueryEach[T], QueryOne[T], QueryAll[T], Exec, WithTx[T]
 //
-// Designed as a companion to [github.com/natalie-o-perret/go-libs/functionalish]:
-// query results are returned as result.Result[seq.Seq[T], error] or
-// result.Result[option.Option[T], error], enabling seamless railway pipelines.
+// The query helpers return result.Result from
+// [github.com/natalie-o-perret/go-libs/functionalish].
 package gosql
