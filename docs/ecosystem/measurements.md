@@ -39,11 +39,12 @@ out=$(mktemp -d)
 python3 docs/ecosystem/compare_zip.py "$out/go-media"
 ```
 
-For the other languages use the build and working directory from the
-[media workflow](../../.github/workflows/media.yml). Replace `tools/check_media.py`
-with `docs/ecosystem/compare_zip.py` in the test command, keeping the relative
-prefix and all CLI arguments. The script prints observed results and checks
-our policy. Other versions of bsdtar can produce different results.
+The [media workflow](../../.github/workflows/media.yml) runs both the media
+suite and this comparison for every language. For other languages use the
+working directory, build steps and CLI arguments shown there. The script
+prints the reference version, exit codes and byte counts. CI checks the valid
+outputs and our whole-archive policy. Other versions of bsdtar can produce
+different results for the two modified archives.
 
 ## Mapping 10000 integers in Go
 
@@ -72,7 +73,8 @@ The serial baseline uses the sequence API. A hand-written loop could differ.
 Each column summarises seven runs per case on one shared Linux amd64 machine
 reporting an AMD EPYC 9V74 80-Core Processor, Go 1.27.5 and four logical
 processors for Go. Variation includes scheduling noise. See all
-[42 observations](go-map.csv). To rerun from the repository root use
+[42 observations](go-map.csv). CI recomputes the table from that snapshot.
+To rerun from the repository root use
 
 ```sh
 cd go/functionalish

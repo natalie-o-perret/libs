@@ -1,7 +1,9 @@
 """Check inventory coverage and evidence links offline from any working directory."""
+import csv
 import os
 from pathlib import Path
 import re
+from statistics import median
 import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
@@ -126,6 +128,32 @@ def check(language):
     print(f"{language}: {len(covered)} packages, {len(components)} rows, {len(references)} distinct URLs")
 
 
+def check_measurements():
+    """Recompute the published summary without benchmarking a shared CI runner."""
+    samples = {(work, name): {} for work in ("Light", "Heavy")
+               for name in ("seq", "pseq", "lo/parallel")}
+    with (HERE / "go-map.csv").open(newline="", encoding="utf-8") as file:
+        for row in csv.DictReader(file):
+            case = row["workload"], row["implementation"]
+            run = int(row["run"])
+            if case not in samples or run in samples[case] or int(row["iterations"]) < 1:
+                raise ValueError(f"go-map.csv: invalid or repeated sample {case} {run}")
+            samples[case][run] = tuple(int(row[field]) for field in
+                                       ("ns_per_op", "bytes_per_op", "allocs_per_op"))
+
+    text = (HERE / "measurements.md").read_text(encoding="utf-8")
+    for (work, name), runs in samples.items():
+        if set(runs) != set(range(1, 8)):
+            raise ValueError(f"go-map.csv: expected runs 1 to 7 for {work} {name}")
+        ns, sizes, allocs = zip(*runs.values())
+        prefix = f"| {work} | {name} |"
+        expected = (f"{prefix} {median(ns):,} | {min(ns):,} to {max(ns):,} | "
+                    f"{median(sizes):,} | {median(allocs):,} |")
+        if [line for line in text.splitlines() if line.startswith(prefix)] != [expected]:
+            raise ValueError(f"measurements.md: expected {expected}")
+    print("Go Map: verified six summary rows from 42 observations")
+
+
 if __name__ == "__main__":
     failed = False
     for language in MANIFESTS:
@@ -134,4 +162,9 @@ if __name__ == "__main__":
         except (OSError, ValueError) as error:
             print(error, file=sys.stderr)
             failed = True
+    try:
+        check_measurements()
+    except (OSError, KeyError, ValueError, csv.Error) as error:
+        print(error, file=sys.stderr)
+        failed = True
     sys.exit(failed)
