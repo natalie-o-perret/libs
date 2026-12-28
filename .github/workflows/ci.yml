@@ -67,6 +67,8 @@ jobs:
         with:
           go-version-file: protocols/irc/go.mod
           cache-dependency-path: protocols/irc/go.sum
+      - name: Compile FTP, FTPS and SFTP examples
+        run: python3 .github/scripts/check-transfer-examples.py
       - working-directory: protocols/irc
         run: |
           make bins
