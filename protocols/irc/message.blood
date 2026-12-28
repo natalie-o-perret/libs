@@ -6,7 +6,7 @@ pub enum Error {
     Closed, AlreadyAttached, NoDownstream, InvalidNick, NickInUse, RoomFull,
     UnknownMember, NoConnection, InvalidAccount, SessionLimit, Malformed,
     InvalidHost, InvalidPort, InvalidLimit, InvalidSelector, InvalidTimestamp,
-    UnknownSubcommand, InvalidAuth, AuthFailed, TransferIncomplete, PackNotFound, NoSlots,
+    UnknownSubcommand, InvalidAuth, AuthFailed, TransferIncomplete, TransferCancelled, PackNotFound, NoSlots,
     UnsupportedBcrypt, UnsupportedExternal, UnsupportedBackend, HistoryCorrupt,
 }
 

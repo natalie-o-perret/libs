@@ -1,5 +1,6 @@
 Package {
     name: "irc_apps"
+    ffi: Ffi {}
     deps: [
         Dep { name: "irc", source: .Path { path: ".." }, caps: [.Clock, .Env, .Fs, .Net, .Random, .Stdio] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }

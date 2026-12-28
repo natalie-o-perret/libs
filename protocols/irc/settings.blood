@@ -107,6 +107,7 @@ priv fn read_server(value: toml.Value) -> Server fails { irc.Error } {
     if out.network.is_empty() || out.network.len() > 64 || !irc.safe(out.network) || out.max_clients == 0 || out.max_clients > 10000 || out.history_limit > 10000 { fail irc.Error.InvalidConfig }
     for line in out.motd.lines() { if line.len() > 350 || !irc.safe(line) { fail irc.Error.InvalidConfig } }
     let supported = irc.network.capabilities()
+    if !out.tls_listen.is_empty() && out.password.is_empty() { supported.insert("sasl", "PLAIN") }
     for cap in out.caps { if !supported.contains(cap) { fail irc.Error.InvalidConfig } }
     if out.listen.is_empty() && out.tls_listen.is_empty() { fail irc.Error.InvalidConfig }
     if !out.listen.is_empty() { let _ = address(out.listen)? }

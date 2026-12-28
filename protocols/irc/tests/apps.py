@@ -61,9 +61,12 @@ class Peer:
 
 
 class Daemon:
-    def __init__(self, binary, args, accounts=None):
+    def __init__(self, binary, args, accounts=None, operators=None):
         env = dict(os.environ, IRC_PASSWORD=TOKEN)
         env.pop("IRC_ACCOUNTS", None)
+        env.pop("IRC_OPER_ACCOUNTS", None)
+        if operators is not None:
+            env["IRC_OPER_ACCOUNTS"] = operators
         if accounts is not None:
             env["IRC_ACCOUNTS"] = accounts
         self.process = subprocess.Popen(
@@ -205,7 +208,7 @@ def persistent_server(server):
 def xdcc_download(binary):
     payload = bytes(range(256)) * 129
 
-    def once(destination, expected_code):
+    def once(destination, expected_code, flags=False):
         failures = []
         with socket.socket() as irc, socket.socket() as dcc:
             irc.bind(("127.0.0.1", 0))
@@ -249,13 +252,20 @@ def xdcc_download(binary):
             thread = threading.Thread(target=serve, daemon=True)
             thread.start()
             env = dict(os.environ, IRC_PASSWORD=TOKEN)
+            port = str(irc.getsockname()[1])
+            arguments = [port, "downloader", "bot", "3", str(destination)]
+            if flags:
+                arguments = ["--server", "127.0.0.1:" + port, "--nick", "downloader",
+                             "--bot", "bot", "--pack", "3", "--dest", str(destination), "--progress"]
             run = subprocess.run(
-                [str(binary), str(irc.getsockname()[1]), "downloader", "bot", "3", str(destination)],
+                [str(binary), *arguments],
                 env=env, capture_output=True, text=True, timeout=8,
             )
             thread.join(5)
             assert not thread.is_alive() and not failures, failures
             assert run.returncode == expected_code, (run.stdout, run.stderr)
+            if flags:
+                assert f"Received {len(payload)}/{len(payload)} bytes" in run.stderr
 
     with tempfile.TemporaryDirectory(prefix="irc-app-", dir=Path.cwd()) as temp:
         destination = Path(temp) / "download.bin"
@@ -264,6 +274,11 @@ def xdcc_download(binary):
         destination.write_bytes(b"keep existing content")
         once(destination, 1)
         assert destination.read_bytes() == b"keep existing content"
+        second = Path(temp) / "from-flags.bin"
+        once(second, 0, flags=True)
+        assert second.read_bytes() == payload
+        assert second.stat().st_mode & 0o077 == 0
+        assert set(Path(temp).iterdir()) == {destination, second}
 
 
 def network_server(binary):

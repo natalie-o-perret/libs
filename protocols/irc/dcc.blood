@@ -128,6 +128,12 @@ pub fn send(fd: std.os.Fd, bytes: [u8], offset: u64) needs { std.sys.Net } fails
 /// A bounded active-DCC download, including connect/read/ACK deadlines.
 /// Passive offers require the caller to accept the reverse connection instead.
 pub fn download(offer: Offer, max_bytes: u64, timeout_ns: u64) -> Vec<u8> needs { std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
+    download_with_progress(offer, max_bytes, timeout_ns, { (_received: u64, _total: u64) -> bool => true })?
+}
+
+/// The callback sees cumulative bytes before each ACK. Returning false closes the transfer.
+pub fn download_with_progress(offer: Offer, max_bytes: u64, timeout_ns: u64, progress: (u64, u64) -> bool from { progress })
+    -> Vec<u8> needs { std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
     if offer.mode != .Active || offer.port == 0 || offer.size > max_bytes || timeout_ns == 0 { fail irc.Error.InvalidConfig }
     let address = try { std.sys.SocketAddr.parse_ip(offer.host, offer.port)? } catch { std.Malformed { .. } => fail irc.Error.InvalidHost }
     let fd = std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 2, nsec: 0 }))?
@@ -151,6 +157,7 @@ pub fn download(offer: Offer, max_bytes: u64, timeout_ns: u64) -> Vec<u8> needs 
                 catch { std.sys.IoError { kind: .WouldBlock, .. } => .None, _ => ? }
             if received is .Some(n) {
                 if n == 0 { fail irc.Error.TransferIncomplete }
+                if !progress(out.len(), offer.size) { fail irc.Error.TransferCancelled }
                 pending.clear()
                 pending.push_bytes(ack(out.len()))
                 sent = 0

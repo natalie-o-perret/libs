@@ -29,6 +29,11 @@ priv fn apply(mut state: irc.bouncer.State, result: irc.bouncer.Output, mut upst
 priv fn run() needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Fs, std.sys.Dns, std.sys.TlsRoots }
     fails { irc.Error, std.sys.IoError, std.os.Errno } {
     let args = std.os.args()
+    if args.len() == 1 && args[0] == "--help" {
+        std.sys.Stdio.eprintln("Usage: irc-bouncer PORT UPSTREAM_PORT NICK | --config PATH")
+        std.sys.Stdio.eprintln("Positional mode uses IRC_PASSWORD and localhost. Use TOML for TLS, multiple networks and reconnect.")
+        return
+    }
     if args.len() == 2 && (args[0] == "--config" || args[0] == "-config") {
         let .Some(config) = irc.settings.load(args[1])?.bouncer else { fail irc.Error.InvalidConfig }
         return irc.apps.proxy.run(config)?

@@ -33,6 +33,12 @@ Blood's existing JSON types, SQL adapters and transaction helpers are reused rat
 Blood and its cryptography/TLS are pre-alpha and unaudited.
 Don't use these network applications in production.
 
+## Run IRC locally
+
+After fetching dependencies, run `bash protocols/irc/build.sh`.
+The [native IRC walkthrough](protocols/irc#native-applications) connects the interactive client through the bouncer to the server.
+It also covers TLS, named accounts, history and XDCC.
+
 ## Use
 
 From an existing Blood package:

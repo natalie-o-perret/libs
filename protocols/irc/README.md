@@ -2,7 +2,7 @@
 
 Blood ports of the Go and Roc IRC cores, with native TCP/TLS applications.
 The library uses Blood's first-party `toml`, `tls` and `tls.io` packages.
-It has no new FFI declarations or dependency on `data`.
+The core library has no FFI declarations or dependency on `data`. The client app uses the SDK's POSIX poll binding for terminal input.
 Base64, IP parsing, timestamps, crypto, sockets and files use the standard library.
 
 Blood's cryptography and TLS are early pre-alpha and unaudited. Do not use this in production.
@@ -84,7 +84,7 @@ LOGOUT releases the local account session and its history.
 - `irc.history.Store.append`, `entries`, `query`, `validate`, `Database.open`, `save`, `close`
 - `irc.sasl.plain`, `external`, `params`, `read`, `Hash`, `Scram`, `Step`, `name`, `start`, `start_with_nonce`, `next`
 - `irc.ctcp.Command`, `encode`, `decode`
-- `irc.dcc.Offer`, `Mode`, `Resume`, `parse_send`, `format_send`, `parse_resume`, `format_resume`, `ack`, `read_ack`, `receive`, `send`, `download`
+- `irc.dcc.Offer`, `Mode`, `Resume`, `parse_send`, `format_send`, `parse_resume`, `format_resume`, `ack`, `read_ack`, `receive`, `send`, `download`, `download_with_progress`
 - `irc.xdcc.Pack`, `parse_pack`, `parse_size`, `format_size`, `request`, `Request`, `parse_request`, `Bot`, `Reservation`
 - `irc.xdcc.Bot.add`, `remove`, `list_messages`, `reserve`, `finish`
 - `irc.config.Credentials`, `accounts`, `from_env`, `verify`, `valid_token`, `valid_account`, `port`
@@ -128,38 +128,55 @@ ACKs are cumulative counts modulo 2^32, encoded as four network-order bytes.
 They handle partial ACK reads and cumulative ACKs and reject premature EOF.
 Their caller owns transport deadlines.
 `download` owns an active connection with connect/read/ACK deadlines and an explicit memory limit.
+`download_with_progress` additionally calls a visitor with the cumulative byte count and expected total before each ACK.
+Returning false closes the transfer and raises `TransferCancelled`.
 Bot reservations enforce a global slot limit, and `finish` releases both failed and successful transfers.
 
 ## Native applications
 
-Register both `protocols/irc` and `protocols/irc/apps` as workspace members, then build:
+From the repository root, use the pinned Blood SDK and native toolchain described in the [workspace setup](../../README.md#development).
 
 ```sh
-blood build irc.apps.server.main -o protocols/irc/irc-server
-blood build irc.apps.client.main -o protocols/irc/irc-client
-blood build irc.apps.bouncer.main -o protocols/irc/irc-bouncer
-blood build irc.apps.ircd.main -o protocols/irc/ircd
-blood build irc.apps.ircx.main -o protocols/irc/ircx
+blood pkg fetch
+bash protocols/irc/build.sh
 ```
 
-The original positional commands remain plaintext loopback-only tools.
-Set `IRC_PASSWORD` to a private 16-128-byte token in each terminal.
-The example token is public and only suitable for a disposable test:
+The executables are in `target/irc`. Pass an output directory to the build script to change it.
+For a local demo, set the same disposable `IRC_PASSWORD` in each terminal, then run one command per terminal.
+Use your own 16-128 byte token outside this demo. All positional endpoints below use plaintext loopback.
 
 ```sh
 export IRC_PASSWORD=local-test-token
-protocols/irc/irc-server 6667
-protocols/irc/irc-client 6667 alice 'JOIN #roc'
-protocols/irc/irc-client 6667 bob 'JOIN #roc' 'PRIVMSG #roc :hello' QUIT
-protocols/irc/irc-bouncer 6668 6667 persistent
-protocols/irc/irc-client 6668 frontend 'JOIN #roc'
+
+# Terminal 1
+target/irc/ircd 6667
+
+# Terminal 2
+target/irc/irc-bouncer 6668 6667 persistent
+
+# Terminal 3, attached to the persistent identity
+target/irc/irc-client --interactive 6668 frontend 'JOIN #blood'
+
+# Terminal 4, connected directly to the server
+target/irc/irc-client --interactive 6667 alice 'JOIN #blood'
 ```
+
+Type `/msg #blood hello everyone` in terminal 4. In terminal 3, use `/quit` to detach.
+Send another message, then restart the terminal 3 command without the JOIN argument to see the missed message.
+The positional bouncer supports a single downstream. Use the TOML configuration below for concurrent attachments and upstream reconnects.
+The separate `target/irc/irc-server 6667` entry point runs a local `#roc` room with optional account sessions.
+
+The client reads terminal input automatically when started without initial commands on a TTY.
+Pass `--interactive` or `-i` before the port or `--config` to read stdin after scripted commands, including from a pipe.
+Use `/join`, `/part`, `/names`, `/nick`, `/msg`, `/notice`, `/quit` or ordinary IRC commands with an optional `/raw` prefix.
+An unfinished UTF-8 input line leaves incoming messages and keepalives active. EOF sends QUIT.
+For a one-shot script, use `target/irc/irc-client 6667 tester 'JOIN #blood' 'PRIVMSG #blood :hello' QUIT`.
 
 Servers and the bouncer print `LISTEN <port>` or `TLSLISTEN <port>` for each listener.
 Port zero selects an ephemeral port.
 The local server caps sockets and dormant identities at 12.
 The multi-channel `ircd` entry point accepts up to 1024 sockets and uses `irc.network` instead of the persistent local room.
-It refuses every OPER request because no operator verifier is configured by this shell.
+OPER is disabled by default.
 Client output is JSON-quoted so received terminal control bytes are escaped.
 
 The local server also accepts `IRC_ACCOUNTS` containing newline-separated `name=token` entries.
@@ -214,7 +231,13 @@ caps = ["server-time", "message-tags", "batch", "draft/chathistory"]
 Client settings also accept `sasl_user`, `sasl_pass` and `sasl_mechanism` for upstream PLAIN or SCRAM.
 Server `caps`, `motd`, `max_clients`, `ping_interval` and `ping_timeout` are validated TOML settings.
 `server.account` and `server.oper` require a real bcrypt backend and currently fail with `UnsupportedBcrypt`.
-The app does not advertise SASL without that verifier. Embedders can use the secure PLAIN verifier core.
+To use SASL PLAIN with local accounts, omit the server's shared `password`, configure a TLS listener and set `IRC_ACCOUNTS`.
+When restricting server capabilities, include `sasl`. Only TLS listeners with named accounts advertise it.
+In the client, omit `password` and set `sasl_user` to the account name and `sasl_pass` to its token.
+Use either PASS or SASL for a session. The authorisation identity must be empty or match the login exactly.
+The operator verifier is opt-in via `IRC_OPER_ACCOUNTS`, using the same newline-separated format.
+Every operator must have an existing account and an independent token. Only that account's TLS session authenticated with SASL can use `OPER name token`.
+These are local token accounts. They do not consume Go bcrypt records. Keep configuration files and environment variables private.
 
 Example bouncer configuration:
 
@@ -248,6 +271,7 @@ limit = 500
 ```
 
 Authenticate downstream with `PASS alice/local:alice-private-test-token` or `PASS alice:alice-private-test-token` for the 1st network.
+TLS downstreams also accept SASL PLAIN using `alice/local` as `sasl_user` and the user token as `sasl_pass`.
 Tokens use constant-time comparison. Unknown users, networks and wrong tokens get the same refusal.
 The full PASS must fit 128 bytes. Bcrypt-looking user passwords are rejected, never treated as literal tokens.
 Up to 128 simultaneous downstreams and 32 upstream networks have independent authentication/CAP state.
@@ -266,9 +290,20 @@ Only the legacy positional bouncer exits on upstream failure. The configured run
 Configured upstream dials have a two-second bound and share a polling loop, so failures can briefly delay other networks.
 
 `ircx <irc-port> <nick> <bot> <pack-number> <destination-file>` requests a pack and downloads a matching bot's active DCC offer.
-It only accepts loopback DCC addresses, caps the file at 64 MiB in memory, and uses exclusive file creation after the network transfer succeeds.
-It never uses the peer's filename as a local path and refuses to overwrite an existing destination.
-A disk write failure can leave a newly created partial destination.
+The flag form can also discover packs, join a channel before the request and report progress.
+
+```sh
+target/irc/ircx --server 127.0.0.1:6667 --nick reader --bot archive --channel '#blood' --list
+target/irc/ircx --server 127.0.0.1:6667 --nick reader --bot archive --pack 3 --dest ./pack.bin --progress
+```
+
+`--list` sends `XDCC LIST` and prints unique, addressed pack notices from the named bot, escaping filenames as JSON.
+Listing ends after two seconds without a new pack, a zero-pack response or EOF after at least one result.
+The request has a 30-second deadline and a 4096-pack limit.
+Downloads accept loopback DCC addresses only, with a 64 MiB memory ceiling.
+After a successful transfer the tool syncs a private staging file and publishes it using an exclusive hard link.
+Use a trusted destination directory on a filesystem that supports hard links.
+It never uses the peer's filename as a local path and refuses to replace an existing destination.
 
 ## Verification and CI entry points
 
@@ -282,7 +317,7 @@ blood lint
 
 The native Blood tests cover wire bytes, malformed inputs, crypto vectors, history, state transitions, routing, native loopback sockets, DCC ACKs and queue/deadline limits.
 `tests/run.sh` builds all five applications into a temporary directory, cleans them on exit and needs no `.git` metadata.
-It runs both Python 3 standard-library-only loopback suites.
+It runs three Python 3 standard-library-only loopback suites, including the native client talking through the bouncer to the server.
 They check shared/account authentication, simultaneous bouncer users/networks, auth isolation, reconnect with live downstreams, certificate rejection, offline/durable history, routing, modes, DCC ACKs, exact bytes and non-overwrite behaviour.
 The Blood tests also cover private/restricted history ownership across restart, exclusive storage locking, corrupt recovery, limit changes and clock rollback.
 It uses no external server, container or network service.
@@ -300,12 +335,12 @@ Compared with Go `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7` and Roc `1c66106f29c
 | --- | --- | --- |
 | Go/Roc wire messages, tags, names, modes, CTCP, DCC records and history selectors | Implemented | Stable `irc.parse`/`irc.format`, strict transport framing and focused byte-level tests |
 | Roc client/server/bouncer sessions, local room and account-owned server sessions | Implemented | Original positional apps and pure cores, including detach/replay/logout |
-| Go native client callbacks and runtime | Native equivalent | Pure action outputs plus native TCP/TLS command client. No callback registry. The command client is one-shot, while the configured bouncer reconnects |
+| Go native client callbacks and runtime | Native equivalent | Pure action outputs plus native TCP/TLS command client. No callback registry. The client supports scripts and interactive input. The configured bouncer reconnects |
 | Go CAP LS/LIST/REQ/END, NEW/DEL and recipient rendering | Implemented | Atomic negotiation, continuation, CAP 302, server tags, events, echo, extended JOIN/NAMES, labels and monitor |
 | Go client SASL PLAIN and SCRAM SHA-256/512 | Implemented | Real TLS in configured apps, OS nonces, standard PBKDF2/HMAC, server-signature checks |
 | Go SASL EXTERNAL payload | Implemented core, blocked app | Payload codec exists. Native `tls.ClientConfig` has no client-certificate identity option |
 | Go server bcrypt accounts and OPER credentials | Blocked app | `UnsupportedBcrypt` at config load. No bcrypt API in installed Blood stdlib/packages and no approved native bcrypt integration. External verifier hooks exist |
-| Go server secure SASL PLAIN | Implemented core, blocked configured accounts | Requires secure state, emits `VerifyPlain`, and accepts only externally verified canonical accounts. App advertising waits for bcrypt support |
+| Go server secure SASL PLAIN | Implemented with local tokens | TLS-only PLAIN verifies named accounts. OPER requires a second token and the same authenticated account. Go bcrypt account files remain unsupported |
 | Certificate-validating client TLS and server TLS listeners | Native equivalent | `tls`/`tls.io`, TLS 1.3, chain/name/time validation. No plaintext fallback. Client identities and TLS 1.2 are unavailable in this transport |
 | Source STS configuration | Blocked app | Native `tls.ServerPeer` exposes suite/group/ALPN but not negotiated SNI. Hostname-dependent secure policy is rejected, not guessed |
 | Client-certificate server verification | Native blocker | `tls.ServerPeer` explicitly validates no client certificate. No EXTERNAL success stub |
@@ -313,11 +348,11 @@ Compared with Go `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7` and Roc `1c66106f29c
 | Go network CHATHISTORY and TARGETS | Implemented | Real command dispatch, membership/private ownership, batches, completeness and labels |
 | Go multi-network/multi-downstream bouncer | Implemented | Shared per-network identity, independent authenticated sockets/CAP state, lazy/autoconnect and validated TLS both ways |
 | Go bouncer history and reconnect | Native equivalent | Bounded reconnect with surviving downstreams, confirmed/configured rejoin, fresh state, offline history and durable-before-fan-out publication |
-| History persistence | Native equivalent | Locked atomic/fsynced file backend plus memory. Go's inspected `bouncer/history/store.go` implements memory only |
-| SQLite | Not implemented, not a native blocker | Go config/README mention it but the inspected source has no SQLite store. Blood's `bsqlite` exists. `backend = "sqlite"` returns `UnsupportedBackend` |
+| History persistence | Native equivalent | Locked atomic/fsynced file backend plus memory. Go now includes SQLite storage |
+| SQLite | Not implemented, not a native blocker | Blood's `bsqlite` exists. `backend = "sqlite"` returns `UnsupportedBackend` |
 | Go TOML server/bouncer configuration | Implemented with explicit exclusions | Source field families plus client/custom CA/file history settings. bcrypt, STS and EXTERNAL configs fail closed. Port-zero and Roc positional commands remain available |
-| Go DCC active transfers, resume offsets and XDCC pack/slot logic | Native equivalent, partial orchestration | Checked native send/receive/download and reservation completion. No Go-style background Manager/Session/progress/cancel facade. Callers own tasks and reverse connections |
-| Go ircx pack listing and full flag CLI | Partial | Native downloader has explicit destination/non-overwrite safety. It does not expose the source's list/flag/progress UI |
+| Go DCC active transfers, resume offsets and XDCC pack/slot logic | Native equivalent, partial orchestration | Checked native send/receive/download and reservation completion. The progress callback supports cancelling an active download. Callers still own background tasks and reverse connections |
+| Go ircx pack listing and full flag CLI | Adapted | Pack listing, flags, channel joins and progress work with loopback peers. Downloads require an explicit destination file |
 | Passive DCC handshake, SASLprep, SCRAM channel binding and delivery cursors | Source limits too | Record/offset codecs exist where applicable. Inspected Go code does not orchestrate passive port-zero transfers or implement SASLprep/channel binding. No success stubs here |
 | Full IRC ecosystem features | Not claimed | No server links, mature Internet rate limiting, signal-driven shutdown or production-scale event loop. These are not supplied by the inspected sources either |
 

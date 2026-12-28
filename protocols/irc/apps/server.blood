@@ -33,6 +33,11 @@ priv fn close_peer(move peer: Peer) needs { std.sys.Net } {
 pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Random }
     fails { irc.Error, std.sys.IoError, std.os.Errno } {
     let args = std.os.args()
+    if args.len() == 1 && args[0] == "--help" {
+        std.sys.Stdio.eprintln("Usage: irc-server PORT | --config PATH  (ircd for multi-channel mode)")
+        std.sys.Stdio.eprintln("Set IRC_PASSWORD or IRC_ACCOUNTS. A positional port binds only to localhost.")
+        return
+    }
     let configured = args.len() == 2 && (args[0] == "--config" || args[0] == "-config")
     let config = if configured {
         let .Some(value) = irc.settings.load(args[1])?.server else { fail irc.Error.InvalidConfig }
@@ -44,6 +49,11 @@ pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.
     let full_mode = full || configured
     let auth = if config.password.is_empty() { irc.config.from_env()? }
         else { if !irc.config.valid_token(config.password) { fail irc.Error.InvalidConfig }; irc.config.Credentials.Shared(config.password.clone()) }
+    if config.caps.contains("sasl") && !(auth is .Accounts) { fail irc.Error.InvalidConfig }
+    let operators: Option<irc.config.Credentials> = if std.sys.Env.var("IRC_OPER_ACCOUNTS") is .Some(text) {
+        if config.tls_listen.is_empty() { fail irc.Error.InvalidConfig }
+        .Some(irc.config.operators(auth, text)?)
+    } else { .None }
     let identities = Vec.new_linear<tls.TlsServer>()
     defer { Vec.drain_with(move identities) { move identity => identity.close() } }
     if !config.tls_listen.is_empty() { identities.push_linear(irc.transport.server_config(config.tls_cert_file, config.tls_key_file)?) }
@@ -76,6 +86,7 @@ pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.
             if peers.len() >= config.max_clients { let _ = irc.transport.close_fd(move fd) }
             else {
                 let supported = irc.network.capabilities()
+                if listener.secure && auth is .Accounts { supported.insert("sasl", "PLAIN") }
                 if !config.caps.is_empty() {
                     let keys = supported.keys_view().to_vec()
                     for name in keys { if !config.caps.contains(name) { let _ = supported.remove(name) } }
@@ -92,7 +103,7 @@ pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.
         router.network.time = irc.history.server_time(std.sys.Clock.wall())
         let deliveries: Vec<irc.room.Delivery> = []
         for peer in mut peers {
-            let received: Option<Vec<irc.room.Delivery>> = try tick(mut peer, mut router, auth, config)
+            let received: Option<Vec<irc.room.Delivery>> = try tick(mut peer, mut router, auth, operators, config)
             if received is .Some(items) { for item in items { deliveries.push(item.clone()) } }
             else { peer.closing = true; peer.abort = true }
         }
@@ -140,7 +151,7 @@ pub fn run(full: bool) needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.
     }
 }
 
-priv fn tick(mut peer: Peer, mut router: Router, auth: irc.config.Credentials, config: irc.settings.Server) -> Vec<irc.room.Delivery>
+priv fn tick(mut peer: Peer, mut router: Router, auth: irc.config.Credentials, operators: Option<irc.config.Credentials>, config: irc.settings.Server) -> Vec<irc.room.Delivery>
     needs { std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
     let now = std.sys.Clock.now()
     if peer.closing { peer.connection.flush()?; return [] }
@@ -163,6 +174,11 @@ priv fn tick(mut peer: Peer, mut router: Router, auth: irc.config.Credentials, c
             let owner = irc.config.verify(auth, password)
             if owner is .Some(value) { peer.owner = value.clone() }
             result = irc.server.authorise(result.state, owner.is_some())?
+        }
+        if result.auth is .VerifyPlain { authzid, user, password } {
+            let account = irc.config.verify_plain(auth, authzid, user, password)
+            result = irc.server.authorise_sasl(result.state, account)?
+            if account is .Some(name) { peer.owner = .Account(name.clone()) }
         }
         if result.state.phase == .Ready && before != .Ready {
             let attachment: Option<(str, Vec<str>)> = try {
@@ -207,7 +223,15 @@ priv fn tick(mut peer: Peer, mut router: Router, auth: irc.config.Credentials, c
             let msg = irc.read(line)?
             if router.full {
                 let routed = irc.network.receive(router.network, peer.id, line)?
-                if routed.oper.is_some() { routed = irc.network.authorise_oper(routed.state, peer.id, false)? }
+                if routed.oper is .Some(request) {
+                    let allowed = false
+                    if peer.connection.secure() && !peer.session.account.is_empty() {
+                        if operators is .Some(records) {
+                            allowed = irc.config.verify_plain(records, peer.session.account, request.name, request.password).is_some()
+                        }
+                    }
+                    routed = irc.network.authorise_oper(routed.state, peer.id, allowed)?
+                }
                 router.network = routed.state.clone()
                 for closed in routed.close { let _ = router.close.insert(closed) }
                 if router.network.users.lookup(peer.id) is .Some(stored) { peer.session.nick = stored.nick.clone() }

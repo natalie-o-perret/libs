@@ -95,6 +95,10 @@ priv fn authenticate(state: State, params: Vec<str>) -> Output fails { irc.Error
         out.send.push(reply(state, "904", ["SASL authentication failed"])?)
         return out
     }
+    if state.auth == .Verified {
+        out.send.push(reply(state, "907", ["Already authenticated"])?)
+        return out
+    }
     if !state.sasl_pending {
         if params[0] != "PLAIN" { out.send.push(reply(state, "908", ["PLAIN", "Available SASL mechanisms"])?); return out }
         out.state.sasl_pending = true

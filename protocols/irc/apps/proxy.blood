@@ -154,11 +154,22 @@ priv fn front(mut peer: Peer, mut networks: Vec<Network>, config: irc.settings.B
             if !networks[index].connections.is_empty() { networks[index].connections[0].queue(irc.format(outgoing))? }
             continue
         }
+        peer.session.secure = peer.connection.secure()
         let before = peer.session.phase
         let result = irc.server.receive(peer.session, raw)?
         if result.auth is .Verify(password) {
             peer.network = authenticate(config, password)
             result = irc.server.authorise(result.state, peer.network.is_some())?
+        }
+        if result.auth is .VerifyPlain { authzid, user, password } {
+            let identity = user.split("/")
+            let account: Option<str> = .None
+            peer.network = .None
+            if (authzid.is_empty() || authzid == user) && !user.contains(":") && !identity.is_empty() && irc.config.valid_account(identity[0]) {
+                peer.network = authenticate(config, "${user}:${password}")
+                if peer.network.is_some() { account = .Some(identity[0].clone()) }
+            }
+            result = irc.server.authorise_sasl(result.state, account)?
         }
         peer.session = result.state.clone()
         if before != .Ready && peer.session.phase == .Ready {
@@ -302,7 +313,9 @@ pub fn run(config: irc.settings.Bouncer)
                 else {
                     let connection = if listener.secure { irc.transport.open_server(move fd, identities[0])? } else { irc.transport.open(move fd)? }
                     let now = std.sys.Clock.now()
-                    peers.push_linear(Peer { connection: move connection, session: irc.server.State { server: "bouncer.local", advertised: capabilities() }, accepted: now, active: now })
+                    let supported = capabilities()
+                    if listener.secure { supported.insert("sasl", "PLAIN") }
+                    peers.push_linear(Peer { connection: move connection, session: irc.server.State { server: "bouncer.local", advertised: move supported }, accepted: now, active: now })
                 }
             }
         }

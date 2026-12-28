@@ -1,0 +1,82 @@
+namespace irc.apps.interactive
+
+/// Separate from the server decoder. A partial input line must not delay PONG.
+pub struct Input { pending: Vec<u8> = [], done: bool = false }
+
+pub fn command(raw: str) -> str fails { irc.Error } {
+    if !irc.safe(raw) { fail irc.Error.InvalidLine }
+    let text = raw.trim()
+    if text.starts_with("/") {
+        let end = text.find(" ") ?? text.len()
+        let verb = irc.upper(text[1..end])
+        let rest = text[end..text.len()].trim()
+        if verb == "MSG" || verb == "NOTICE" {
+            let at = rest.find(" ") ?? rest.len()
+            let target = rest[0..at]
+            let body = rest[at..rest.len()].trim()
+            if body.is_empty() || !(irc.valid_channel(target) || irc.valid_nick(target)) { fail irc.Error.InvalidLine }
+            return irc.line(if verb == "MSG" { "PRIVMSG" } else { "NOTICE" }, [target.clone(), body.clone()])?
+        }
+        if verb == "QUIT" { return irc.line("QUIT", if rest.is_empty() { [] } else { [rest.clone()] })? }
+        if verb == "JOIN" || verb == "PART" || verb == "NICK" || verb == "NAMES" {
+            if rest.is_empty() || rest.contains(" ") { fail irc.Error.InvalidLine }
+            if verb == "NICK" && !irc.valid_nick(rest) || verb != "NICK" && !irc.valid_channel(rest) { fail irc.Error.InvalidLine }
+            return irc.line(verb, [rest.clone()])?
+        }
+        if verb != "RAW" { fail irc.Error.InvalidLine }
+        return wire(rest)?
+    }
+    wire(text)?
+}
+
+priv fn wire(raw: str) -> str fails { irc.Error } {
+    let msg = irc.read(raw)?
+    if msg.prefix.is_some() || msg.tags.len() > 0 { fail irc.Error.InvalidLine }
+    irc.line(msg.command, msg.params)?
+}
+
+priv fn submit(mut input: Input, mut connection: irc.transport.Connection)
+    needs { std.sys.Stdio, std.sys.Clock } fails { irc.Error } {
+    let line: Option<str> = try { command(std.text.from_utf8(input.pending)?)? }
+    input.pending.clear()
+    if line is .Some(text) {
+        connection.queue(text)?
+        if irc.read(text)?.command == "QUIT" { input.done = true }
+    } else {
+        std.sys.Stdio.eprintln("Invalid input. Use /join #room, /msg target text, /quit or an IRC command.")
+    }
+}
+
+pub fn tick(mut input: Input, mut connection: irc.transport.Connection)
+    needs { std.sys.Stdio, std.sys.Clock, std.os.Libc } fails { irc.Error, std.os.Errno, std.sys.IoError } {
+    if input.done || !connection.drained() { return }
+    let poll = std.os.poll_batch(0, std.os.POLLIN)
+    if std.os.Libc.poll(mut poll, std.ffi.CNfds.from_u64(1), 0)? == 0 { return }
+    let chunk = std.bytes.Bytes.new()
+    if std.sys.Stdio.read_in_max(mut chunk, 2048)? == 0 {
+        if !input.pending.is_empty() { submit(mut input, mut connection)? }
+        if !input.done { connection.queue("QUIT")?; input.done = true }
+        return
+    }
+    for byte in chunk.view_of() {
+        if byte == 10 {
+            if input.pending.len() > 0 && input.pending[input.pending.len() - 1] == 13 { let _ = try input.pending.pop() }
+            if !input.pending.is_empty() { submit(mut input, mut connection)? }
+            if input.done { break }
+        } else {
+            if input.pending.len() >= 512 { fail irc.Error.LineTooLong }
+            input.pending.push(byte)
+        }
+    }
+}
+
+test "interactive commands preserve UTF-8 text and reject spoofed or ambiguous lines" {
+    assert command("/msg #blood hello café")? == "PRIVMSG #blood :hello café"
+    assert command("/msg Alice hello")? == "PRIVMSG Alice hello"
+    assert command("/quit done here")? == "QUIT :done here"
+    assert command("/join #blood")? == "JOIN #blood"
+    assert command("/raw PING probe")? == "PING probe"
+    for input in ["/join", "/msg target", "/unknown", ":someone PRIVMSG #room spoof", "/msg #room hi\rQUIT"] {
+        assert (try command(input)).is_err()
+    }
+}
