@@ -274,3 +274,53 @@ test "history snapshots track only upstream confirmations and accept legacy file
     restored.resumes[0].joined = ["#room", "#ROOM"]
     assert (try restored.validate()).is_err()
 }
+
+test "device cursors survive restart, clock rollback, duplicate server IDs and retention" {
+    let store = irc.history.Store { limit: 60 }
+    let phone = store.cursor("primary", "alice", "Phone_1-A")?
+    assert phone == store.cursor("primary", "alice", "Phone_1-A")?
+    let laptop = store.cursor("primary", "alice", "laptop")?
+    let other = store.cursor("primary", "bob", "Phone_1-A")?
+    let second = store.cursor("second", "alice", "Phone_1-A")?
+    let _ = store.append("primary", "#room", "2026-12-25T12:00:02.000Z", irc.read("@msgid=remote PRIVMSG #room first")?)?
+    store.cursors[phone].through = store.next_id - 1
+    let _ = store.append("second", "#room", "2026-12-25T12:00:01.000Z", irc.read("PRIVMSG #room elsewhere")?)?
+    let _ = store.append("primary", "#room", "2026-12-25T12:00:01.000Z", irc.read("@msgid=remote PRIVMSG #room second")?)?
+    let restored = std.json.decode<irc.history.Store>(std.json.encode(store))?
+    restored.validate()?
+    assert restored.unread(phone, "#ROOM")?.entries.len() == 1
+    assert restored.unread(phone, "#room")?.entries[0].msg.trailing() == "second"
+    assert restored.unread(laptop, "#room")?.entries.len() == 2
+    assert restored.unread(other, "#room")?.entries.len() == 2
+    assert restored.unread(second, "#room")?.entries[0].msg.trailing() == "elsewhere"
+    for i in 0..55 {
+        let _ = restored.append("primary", "#room", "2026-12-25T12:00:01.000Z", irc.read("PRIVMSG #room item-${i}")?)?
+    }
+    let missed = restored.unread(phone, "#room")?
+    assert !missed.complete && missed.entries.len() == 50 && missed.entries[0].msg.trailing() == "item-5"
+    restored.resize(1)?
+    restored.validate()?
+    assert restored.unread(phone, "#room")?.entries[0].msg.trailing() == "item-54"
+    restored.cursors[phone].through = restored.next_id
+    assert (try restored.validate()).is_err()
+}
+
+test "cursor validation rejects ambiguous identities and impossible sequences" {
+    let store = irc.history.Store {}
+    for id in ["", "invalid.id", "a/b", "é", "123456789012345678901234567890123"] {
+        assert (try store.cursor("network", "alice", id)).is_err()
+    }
+    let _ = store.cursor("network", "alice", "12345678901234567890123456789012")?
+    let _ = store.append("network", "#room", "2026-12-25T12:00:00.000Z", irc.read("PRIVMSG #room first")?)?
+    store.records[0].sequence = 0
+    store.validate()?
+    assert store.unread(0, "#room")?.entries.len() == 1
+    store.cursors[0].through = 1
+    assert store.unread(0, "#room")?.entries.is_empty()
+    store.records[0].sequence = 2
+    assert (try store.validate()).is_err()
+    store.records[0].sequence = 1
+    let repeated = store.cursors[0].clone()
+    store.cursors.push(move repeated)
+    assert (try store.validate()).is_err()
+}

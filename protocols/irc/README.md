@@ -108,7 +108,8 @@ Zero disables retention. Stored history is plaintext at rest, so keep its parent
 Server snapshots retain public channel history and authenticated owners' own received/sent histories.
 They omit anonymous private history and shared restricted-channel history because channel ACLs do not survive restart.
 After restart, recreating a formerly restricted channel does not expose another account's records.
-The configured bouncer deliberately shares each network identity and its history among all configured users, matching Go's `getNetwork` contract.
+All configured bouncer users share each upstream network identity and its history.
+A device label selects a replay position within that history. It grants no access.
 
 SASL frames use standard base64 and 400-character chunks, including the final `+` when needed.
 Incoming SASL buffering is capped at 64 KiB.
@@ -309,7 +310,31 @@ The configured bouncer keeps authenticated downstreams attached while upstream i
 It reconnects with a 1-30 second bounded backoff, rejoins configured/confirmed channels, removes stale visible membership and refreshes NAMES/TOPIC.
 Offline commands are refused, not queued. Failed connections and their potentially partial writes are never replayed.
 Incoming history and confirmed session changes are published together before fan-out. Local CHATHISTORY remains available offline and after restart.
-Clients without CHATHISTORY receive recent replay on attachment. There is no delivery cursor or exactly-once promise.
+By default, clients without CHATHISTORY receive recent messages on every attachment.
+Clients with CHATHISTORY request their own windows.
+
+#### Catch up independently on each device
+
+Give each client a stable label when connecting to the configured bouncer.
+For example, set the bouncer address and credentials in `client.toml`, then run these commands on separate devices.
+
+```sh
+IRC_DEVICE_ID=phone target/irc/irc-client --interactive --config client.toml
+IRC_DEVICE_ID=laptop target/irc/irc-client --interactive --config client.toml
+```
+
+The client sends `USER device-phone 0 * :Name` for the first label, using its configured real name.
+Other clients can set their IRC username to `device-phone`.
+Labels are case-sensitive and use 1 to 32 ASCII letters, digits, underscores or hyphens.
+The bouncer rejects an invalid label or a second simultaneous connection with the same account, network and label.
+PASS and SASL PLAIN use the same authenticated account. Keep using the same login and label when changing nicks.
+
+On attachment, a labelled device receives the newest 50 missed messages per target within the retention limit, even with CHATHISTORY enabled.
+Explicit CHATHISTORY requests still query the shared backlog and leave the device position unchanged.
+The bouncer tracks arrival order independently of timestamps and upstream message IDs.
+It advances the position once the socket write queue drains. This cannot confirm that a person read a message.
+A disconnect or crash during delivery can cause repeats.
+File and SQLite snapshots preserve up to 4096 device positions across restarts. Memory-only positions expire when the process stops.
 
 Registration is bounded to 10 seconds, idle connections to 60 seconds, and write queues to 64 KiB with a two-second total deadline.
 The shells send a PING after 30 seconds idle.
@@ -348,7 +373,7 @@ The native Blood tests cover wire bytes, malformed inputs, crypto vectors, histo
 `tests/run.sh` builds all five applications into a temporary directory, cleans them on exit and needs no `.git` metadata.
 It runs four Python 3 loopback suites, including the native client talking through the bouncer to the server.
 The OpenSSL suite creates temporary certificates and checks TLS 1.2 and 1.3, client identities on both bouncer legs, IP SAN verification, SNI and SASL EXTERNAL.
-They check shared/account authentication, simultaneous bouncer users/networks, auth isolation, reconnect with live downstreams, certificate rejection, offline/durable history, routing, modes, DCC ACKs, exact bytes and non-overwrite behaviour.
+They check shared/account authentication, simultaneous bouncer users/networks, independent device catch-up, auth isolation, reconnect with live downstreams, certificate rejection, offline/durable history, routing, modes, DCC ACKs, exact bytes and non-overwrite behaviour.
 The Blood tests also cover private/restricted history ownership across restart, exclusive storage locking, corrupt recovery, limit changes and clock rollback.
 It uses no external server, container or network service.
 The benchmarks measure the tagged PRIVMSG parse/format fixture used by the Roc benchmark with runtime-built input and checked parsing.
@@ -376,7 +401,7 @@ Compared with Go `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7` and Roc `1c66106f29c
 | Go channel/user routing, modes and administrative handlers | Implemented with native policy | Source command families work, including metadata numerics. Native privilege checks prevent self-granted operator state and hide private/secret channels |
 | Go network CHATHISTORY and TARGETS | Implemented | Real command dispatch, membership/private ownership, batches, completeness and labels |
 | Go multi-network/multi-downstream bouncer | Implemented | Shared per-network identity, independent authenticated sockets/CAP state, lazy/autoconnect and validated TLS both ways |
-| Go bouncer history and reconnect | Native equivalent | Bounded reconnect with surviving downstreams, confirmed/configured rejoin, persistent nick and membership overrides, offline history and durable publication before fan-out |
+| Go bouncer history and reconnect | Native equivalent | Bounded reconnect with surviving downstreams, confirmed/configured rejoin, persistent nick and membership overrides, offline history, optional per-device catch-up and durable publication before fan-out |
 | History persistence | Native equivalent | Locked atomic/fsynced file backend plus memory |
 | SQLite | Native bouncer backend | Blood uses `sql.sqlite` with a private snapshot schema. Go also supports SQLite. Their database files are independent |
 | Go TOML server/bouncer configuration | Implemented with explicit exclusions | Source field families plus client/custom CA/file history settings. bcrypt and STS configs fail closed. Port-zero and Roc positional commands remain available |

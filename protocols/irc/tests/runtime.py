@@ -2,6 +2,7 @@
 """Configured native TLS, history and reconnect checks. No external traffic."""
 
 import json
+import os
 from pathlib import Path
 import socket
 import sqlite3
@@ -21,12 +22,12 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 class CapPeer(Peer):
     caps = CAPS
 
-    def register(self, nick, password=TOKEN):
+    def register(self, nick, password=TOKEN, user=None):
         self.send("CAP LS 302")
         self.until(lambda line: " CAP " in line and " LS " in line and " LS * " not in line)
         self.send("CAP REQ :" + self.caps)
         self.until(lambda line: " CAP " in line and " ACK " in line)
-        self.send(f"PASS {password}", f"NICK {nick}", f"USER {nick} 0 * :Name", "CAP END")
+        self.send(f"PASS {password}", f"NICK {nick}", f"USER {user or nick} 0 * :Name", "CAP END")
         return self.until(lambda line: " 376 " in line or line.startswith("ERROR"))
 
     def fence(self):
@@ -196,6 +197,21 @@ def configured_bouncer(server, client, bouncer, backend):
             peer.send("CHATHISTORY LATEST #shared * 50")
             return peer.until(lambda line: " BATCH -" in line)
 
+        def device(label, login="alice:alice-private-test-token", denied=None):
+            peer = BouncerPeer(daemon.port, context)
+            peers.append(peer)
+            lines = peer.register("frontend", login, user="device-" + label)
+            if denied:
+                assert lines[-1].startswith("ERROR") and denied in lines[-1], lines
+                assert not any(" 001 " in line or " PRIVMSG " in line for line in lines), lines
+            else:
+                assert any(" 001 " in line for line in lines), lines
+            return peer, [line.split()[-1] for line in lines if " PRIVMSG " in line]
+
+        def detach(peer):
+            peer.send("QUIT")
+            peer.eof()
+
         try:
             alice = attach("frontend", "alice:alice-private-test-token")
             bob = attach("phone", "bob/primary:bob-private-test-token")
@@ -233,6 +249,35 @@ def configured_bouncer(server, client, bouncer, backend):
             source.send("ISON proxyuntrusted")
             assert any(" 303 writer :" in line for line in source.fence())
 
+            # All devices attach to one shared upstream. Explicit labels opt
+            # into automatic catch-up even with draft/chathistory negotiated.
+            initial = ["primary-1", "primary-2", "primary-3"]
+            phone, seen = device("Phone_1-A")
+            assert seen == initial, seen
+            laptop, seen = device("laptop")
+            assert seen == initial, seen
+            other, seen = device("Phone_1-A", "bob/primary:bob-private-test-token")
+            assert seen == initial, seen
+            cross, seen = device("Phone_1-A", "alice/second:alice-private-test-token")
+            assert seen == ["second-only"], seen
+            for bad in ("", "a/b", "invalid.id", "a" * 33):
+                device(bad, denied="Invalid")
+            device("Phone_1-A", "ALICE/PRIMARY:alice-private-test-token", denied="already connected")
+            device("Phone_1-A", "alice:invalid-test-token", denied="Access denied")
+            for peer in (phone, other, cross):
+                detach(peer)
+            source.send("PRIVMSG #shared while-away")
+            laptop.until(lambda line: line.endswith("while-away"))
+            detach(laptop)
+            phone, seen = device("Phone_1-A", "alice/primary:alice-private-test-token")
+            assert seen == ["while-away"], seen
+            explicit = replay(phone)
+            assert any(line.endswith("primary-3") for line in explicit), explicit
+            detach(phone)
+            laptop, seen = device("laptop")
+            assert seen == [], seen
+            detach(laptop)
+
             upstream.close()
             alice.until(lambda line: " PART #shared " in line)
             bob.until(lambda line: " PART #shared " in line)
@@ -258,6 +303,27 @@ def configured_bouncer(server, client, bouncer, backend):
             })
             run = subprocess.run([str(client), "--config", str(client_config), "QUIT"], capture_output=True, text=True, timeout=8)
             assert run.returncode == 0 and " 001 proxyprimary " in run.stdout, (run.stdout, run.stderr)
+
+            # A native client with IRC_DEVICE_ID uses USER device-<id>.
+            # The laptop was detached during the upstream restart.
+            def native(label):
+                return subprocess.run([str(client), "--config", str(client_config), "QUIT"],
+                                      env=dict(os.environ, IRC_DEVICE_ID=label),
+                                      capture_output=True, text=True, timeout=8)
+
+            first = native("laptop")
+            assert first.returncode == 0 and "after-reconnect" in first.stdout, first
+            assert "while-away" not in first.stdout, first
+            # Authenticating via TLS SASL PLAIN resumes the same device as PASS.
+            write_config(client_config, "client", {
+                "server": f"127.0.0.1:{daemon.port}", "server_name": "example.test", "tls": True,
+                "ca_file": str(FIXTURES / "root.pem"), "nick": "another", "user": "another",
+                "sasl_user": "alice/primary", "sasl_pass": "alice-private-test-token",
+            })
+            resumed = native("laptop")
+            assert resumed.returncode == 0 and " 903 " in resumed.stdout and " PRIVMSG " not in resumed.stdout, resumed
+            invalid = native("bad.id")
+            assert invalid.returncode != 0 and " 001 " not in invalid.stdout, invalid
 
             # Real confirmations change the next session. A rejected nickname
             # and the message backlog in a parted channel must not change it.
@@ -292,13 +358,22 @@ def configured_bouncer(server, client, bouncer, backend):
             persisted = replay(reader)
             assert any(line.endswith("after-reconnect") for line in persisted), persisted
             assert not any("second-only" in line for line in persisted), persisted
+            # Restart keeps separate cursors across both account and network.
+            phone, seen = device("Phone_1-A")
+            assert sorted(seen) == ["after-reconnect", "history-without-membership"], seen
+            laptop, seen = device("laptop")
+            assert seen == ["history-without-membership"], seen
+            other, seen = device("Phone_1-A", "bob/primary:bob-private-test-token")
+            assert sorted(seen) == ["after-reconnect", "history-without-membership", "while-away"], seen
+            cross, seen = device("Phone_1-A", "alice/second:alice-private-test-token")
+            assert seen == [], seen
         finally:
             daemon.close()
             upstream.close()
             second.close()
             for peer in peers:
                 peer.close()
-    print(f"PASS configured TLS bouncer ({backend}): shared networks, simultaneous users, auth isolation, fail-closed TLS, reconnect, offline/durable history, confirmed nick and channel restore")
+    print(f"PASS configured TLS bouncer ({backend}): shared networks, simultaneous users, per-device catch-up, auth isolation, fail-closed TLS, reconnect, offline/durable history, confirmed nick and channel restore")
 
 
 def main():
