@@ -4,7 +4,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"flag"
@@ -16,21 +15,35 @@ import (
 
 	"github.com/natalie-o-perret/go-libs/protocols/sftp/server"
 	"github.com/natalie-o-perret/go-libs/protocols/sftp/server/backend/osfs"
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 )
+
+const maxPasswordBytes = 72 // bcrypt's input limit
+
+var errAuthentication = errors.New("authentication failed")
 
 func serverConfig(user, password string) (*ssh.ServerConfig, error) {
 	if strings.TrimSpace(user) == "" || password == "" {
 		return nil, errors.New("set SFTP_USER and SFTP_PASSWORD")
 	}
-	expected := sha256.Sum256([]byte(password))
+	if len(password) > maxPasswordBytes {
+		return nil, errors.New("SFTP_PASSWORD must be at most 72 bytes")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, errors.New("cannot initialise SFTP password")
+	}
 	return &ssh.ServerConfig{
 		PasswordCallback: func(conn ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
-			digest := sha256.Sum256(pass)
-			if subtle.ConstantTimeCompare(digest[:], expected[:]) == 1 && conn.User() == user {
-				return &ssh.Permissions{}, nil
+			if len(pass) > maxPasswordBytes {
+				return nil, errAuthentication
 			}
-			return nil, errors.New("authentication failed")
+			validUser := subtle.ConstantTimeCompare([]byte(conn.User()), []byte(user)) == 1
+			if bcrypt.CompareHashAndPassword(hash, pass) != nil || !validUser {
+				return nil, errAuthentication
+			}
+			return &ssh.Permissions{}, nil
 		},
 	}, nil
 }

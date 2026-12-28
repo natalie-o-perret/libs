@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,17 +26,25 @@ func TestExplicitAccount(t *testing.T) {
 			t.Fatal("empty credential accepted")
 		}
 	}
-	cfg, err := serverConfig("alice", "local-test")
+	password := strings.Repeat("é", 36) // 72 bytes in UTF-8
+	if cfg, err := serverConfig("alice", password+"x"); cfg != nil || err == nil || strings.Contains(err.Error(), password) {
+		t.Fatal("expected a safe configuration error for a 73-byte password")
+	}
+	cfg, err := serverConfig("alice", password)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name, pass string
-		want       bool
-	}{{"alice", "local-test", true}, {"alice", "demo", false}, {"bob", "local-test", false}} {
-		_, err := cfg.PasswordCallback(identity{name: tc.name}, []byte(tc.pass))
-		if (err == nil) != tc.want {
-			t.Errorf("unexpected login result for %q", tc.name)
+	if perms, err := cfg.PasswordCallback(identity{name: "alice"}, []byte(password)); err != nil || perms == nil {
+		t.Fatal("login failed with a 72-byte password")
+	}
+	for _, tc := range []struct{ name, pass string }{
+		{"alice", "demo"},
+		{"bob", password},
+		{"alice", password + "x"},
+	} {
+		perms, err := cfg.PasswordCallback(identity{name: tc.name}, []byte(tc.pass))
+		if perms != nil || err == nil || err.Error() != "authentication failed" {
+			t.Errorf("expected a generic login failure for %q", tc.name)
 		}
 	}
 }

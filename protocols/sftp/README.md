@@ -78,6 +78,10 @@ The server requires an existing root, an unencrypted SSH host key and both
 `SFTP_USER` and `SFTP_PASSWORD` in its environment. Provision the password
 through your secret manager. The default listener is `127.0.0.1:2022`.
 
+`SFTP_PASSWORD` must be 1 to 72 bytes long. A UTF-8 character can take several
+bytes. The server hashes the password once with bcrypt at startup and rejects
+longer passwords at both startup and login without truncating them.
+
 ```sh
 mkdir -p files
 ssh-keygen -t ed25519 -N '' -f hostkey
