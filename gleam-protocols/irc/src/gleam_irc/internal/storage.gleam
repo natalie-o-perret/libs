@@ -1,10 +1,12 @@
-//// Store only confirmed identity and channel names, and canonical missed lines.
+//// Store confirmed identity, channels, device positions and canonical missed lines.
 //// Never persist password commands, channel keys or downstream registration.
 
+import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam_irc
+import gleam_irc/internal/journal.{type Journal}
 import gleam_irc/server
 
 pub type Store
@@ -21,10 +23,15 @@ fn open_database(
   port: Int,
   tls: Bool,
   nick: String,
-) -> Result(#(Store, Snapshot), String)
+  network: String,
+) -> Result(#(Store, Snapshot, Journal), String)
 
 @external(erlang, "irc_store_ffi", "write")
-pub fn write(store: Store, snapshot: Snapshot) -> Result(Nil, String)
+pub fn write(
+  store: Store,
+  snapshot: Snapshot,
+  history: Journal,
+) -> Result(Nil, String)
 
 @external(erlang, "irc_store_ffi", "close")
 fn close_database(store: Store) -> Nil
@@ -44,9 +51,10 @@ pub fn open(
   tls: Bool,
   nick: String,
   limit: Int,
-) -> Result(#(Option(Store), Snapshot), String) {
+  network: String,
+) -> Result(#(Option(Store), Snapshot, Journal), String) {
   case path {
-    None -> Ok(#(None, Snapshot(nick, [], [])))
+    None -> Ok(#(None, Snapshot(nick, [], []), journal.new()))
     Some(path) -> {
       use pair <- result.try(open_database(
         path,
@@ -55,16 +63,19 @@ pub fn open(
         port,
         tls,
         nick,
+        network,
       ))
-      let #(db, saved) = pair
+      let #(db, saved, history) = pair
       let loaded = {
         use _ <- result.try(validate(saved))
+        use _ <- result.try(validate_history(history))
+        let retained = journal.trim(history, limit)
         let trimmed = Snapshot(..saved, lines: list.take(saved.lines, limit))
-        use _ <- result.try(case saved == trimmed {
+        use _ <- result.try(case saved == trimmed && history == retained {
           True -> Ok(Nil)
-          False -> write(db, trimmed)
+          False -> write(db, trimmed, retained)
         })
-        Ok(#(Some(db), trimmed))
+        Ok(#(Some(db), trimmed, retained))
       }
       case loaded {
         Error(_) -> close_database(db)
@@ -87,6 +98,22 @@ pub fn validate(saved: Snapshot) -> Result(Nil, String) {
   {
     True -> Ok(Nil)
     False -> Error("invalid saved IRC session")
+  }
+}
+
+pub fn validate_history(history: Journal) -> Result(Nil, String) {
+  let first = history.last - list.length(history.lines)
+  case
+    first >= 0
+    && list.length(history.lines) <= 1000
+    && list.all(history.lines, valid_line)
+    && dict.size(history.positions) <= 64
+    && list.all(dict.to_list(history.positions), fn(pair) {
+      journal.valid_id(pair.0) && pair.1 >= first && pair.1 <= history.last
+    })
+  {
+    True -> Ok(Nil)
+    False -> Error("invalid saved device history")
   }
 }
 

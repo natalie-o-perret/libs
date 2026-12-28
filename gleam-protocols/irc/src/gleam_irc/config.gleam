@@ -137,6 +137,14 @@ pub fn binding() -> Result(transport.Binding, String) {
   use host <- result.try(optional("IRC_LISTEN_HOST"))
   use cert <- result.try(optional("IRC_TLS_CERT"))
   use key <- result.try(optional("IRC_TLS_KEY"))
+  bind(host, cert, key)
+}
+
+pub fn bind(
+  host: Option(String),
+  cert: Option(String),
+  key: Option(String),
+) -> Result(transport.Binding, String) {
   let address = option.unwrap(host, "127.0.0.1")
   case cert, key {
     option.Some(cert), option.Some(key) ->

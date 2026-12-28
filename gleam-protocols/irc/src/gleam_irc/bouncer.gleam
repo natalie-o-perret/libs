@@ -4,6 +4,7 @@ import gleam_irc.{type Message}
 import gleam_irc/auth.{type Credential}
 import gleam_irc/client
 import gleam_irc/internal/cap
+import gleam_irc/internal/journal
 import gleam_irc/transport.{type Socket}
 
 type Login {
@@ -87,13 +88,23 @@ pub fn authenticate_terminal(
   socket: Socket,
   password: Credential,
 ) -> Result(Bool, String) {
+  use session <- result.try(authenticate_device(socket, password))
+  Ok(session.0)
+}
+
+/// Device IDs select playback cursors only after account authentication.
+pub fn authenticate_device(
+  socket: Socket,
+  password: Credential,
+) -> Result(#(Bool, Option(String)), String) {
   use state <- result.try(login(
     socket,
     password,
     Login(False, "", "", "", False, Some(False)),
     0,
   ))
-  Ok(option.unwrap(state.echo_enabled, False))
+  use label <- result.try(journal.identify(state.user))
+  Ok(#(option.unwrap(state.echo_enabled, False), label))
 }
 
 fn login(

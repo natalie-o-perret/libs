@@ -9,6 +9,7 @@ import gleam/result
 import gleam_irc.{type Message, casefold, message}
 import gleam_irc/auth.{type Credential}
 import gleam_irc/client
+import gleam_irc/internal/journal.{type Journal}
 import gleam_irc/internal/storage.{type Snapshot, type Store, Snapshot}
 import gleam_irc/internal/terminals.{type Group, type Terminal}
 import gleam_irc/server
@@ -16,6 +17,7 @@ import gleam_irc/transport.{type Listener, type Socket}
 
 pub type Network {
   Network(
+    label: String,
     host: String,
     port: Int,
     tls: Bool,
@@ -30,7 +32,8 @@ pub type Network {
 type Acceptor
 
 type Event {
-  Attached(Terminal, Bool)
+  Attached(Terminal, Bool, Option(String))
+  Confirmed(Terminal, Int)
   Local(Terminal, Message)
   Detached(Terminal)
   Replayed(Terminal)
@@ -54,6 +57,7 @@ fn now() -> Int
 
 type State {
   State(
+    label: String,
     up: Option(Socket),
     group: Group,
     registered: Bool,
@@ -74,13 +78,15 @@ pub fn run(
   credential: Credential,
   network: Network,
   saved: Snapshot,
+  history: Journal,
 ) -> Result(Nil, String) {
   let acceptor = start(listener, credential)
   let time = now()
   let state =
     State(
+      label: network.label,
       up: None,
-      group: terminals.new(saved.lines),
+      group: terminals.restore(saved.lines, history, network.limit),
       registered: False,
       nick: saved.nick,
       channels: [],
@@ -102,7 +108,13 @@ fn loop(a: Acceptor, n: Network, s: State) -> Result(Nil, String) {
       if s.nick != next.nick
       || s.wanted != next.wanted
       || s.group.missed != next.group.missed
-    -> storage.write(store, Snapshot(next.nick, next.wanted, next.group.missed))
+      || s.group.history != next.group.history
+    ->
+      storage.write(
+        store,
+        Snapshot(next.nick, next.wanted, next.group.missed),
+        next.group.history,
+      )
     _ -> Ok(Nil)
   }
   case committed {
@@ -123,14 +135,17 @@ fn step(a: Acceptor, n: Network, s: State) -> Result(State, String) {
       Error("bouncer listener stopped")
     }
     Tick -> Ok(tick(s, n))
-    Attached(id, echo_enabled) ->
+    Confirmed(id, position) ->
+      Ok(State(..s, group: terminals.confirmed(s.group, id, position)))
+    Attached(id, echo_enabled, label) ->
       Ok(
         State(
           ..s,
-          group: terminals.attach(
+          group: terminals.attach_device(
             s.group,
             id,
             echo_enabled,
+            label,
             n.client_limit,
             now(),
             s.registered,
@@ -171,7 +186,10 @@ fn retry(s: State) -> State {
     False -> s.group
   }
   io.println(
-    "IRC upstream unavailable, retrying in " <> int.to_string(s.delay) <> "s",
+    s.label
+    <> "IRC upstream unavailable, retrying in "
+    <> int.to_string(s.delay)
+    <> "s",
   )
   State(
     ..s,
@@ -252,7 +270,7 @@ fn upstream(s: State, m: Message, limit: Int) -> State {
       case server.valid_nick(nick) {
         False -> retry(s)
         True -> {
-          io.println("IRC upstream registered")
+          io.println(s.label <> "IRC upstream registered")
           State(
             ..s,
             group: terminals.connected(s.group, s.nick, nick),
