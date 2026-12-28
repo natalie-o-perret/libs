@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
 	"slices"
@@ -16,6 +17,13 @@ import (
 func (srv *Server) dispatchCommand(s *Session, msg *irc.Message) {
 	label, ok := msg.Tags.Get("label")
 	if !ok || label == "" || len(label) > 64 || msg.Command == irc.QUIT || !s.capEnabled(irc.CapLabeledResponse) || !s.capEnabled(irc.CapBatch) {
+		// Keep registry, session and channel membership updates atomic for readers.
+		if msg.Command == irc.NICK {
+			srv.dispatchMu.Lock()
+			defer srv.dispatchMu.Unlock()
+			srv.dispatch(s, msg)
+			return
+		}
 		srv.dispatchMu.RLock()
 		srv.dispatch(s, msg)
 		srv.dispatchMu.RUnlock()
@@ -42,7 +50,11 @@ func (srv *Server) dispatch(s *Session, msg *irc.Message) {
 		srv.handlePass(s, msg)
 		return
 	case irc.NICK:
-		srv.handleNick(s, msg)
+		if s.state == StateRegistered {
+			srv.handleNickRegistered(s, msg)
+		} else {
+			srv.handleNick(s, msg)
+		}
 		return
 	case irc.USER:
 		srv.handleUser(s, msg)
@@ -106,8 +118,6 @@ func (srv *Server) dispatch(s *Session, msg *irc.Message) {
 	// User state
 	case irc.AWAY:
 		srv.handleAway(s, msg)
-	case irc.NICK:
-		srv.handleNickRegistered(s, msg)
 	case irc.USERHOST:
 		srv.handleUserhost(s, msg)
 	case irc.ISON:
@@ -159,7 +169,11 @@ func (srv *Server) handlePass(s *Session, msg *irc.Message) {
 		s.SendNumeric(irc.ERR_ALREADYREGISTRED, "You may not reregister")
 		return
 	}
-	// Password is validated at registration completion
+	if len(msg.Params) != 1 {
+		s.SendNumeric(irc.ERR_NEEDMOREPARAMS, irc.PASS, "Expected one password")
+		return
+	}
+	s.passwordOK = subtle.ConstantTimeCompare([]byte(srv.cfg.Password), []byte(msg.Params[0])) == 1
 }
 
 func (srv *Server) handleNick(s *Session, msg *irc.Message) {
@@ -200,7 +214,9 @@ func (srv *Server) handleNickRegistered(s *Session, msg *irc.Message) {
 		s.SendNumeric(irc.ERR_NICKNAMEINUSE, newNick, "Nickname is already in use")
 		return
 	}
+	s.identityMu.Lock()
 	s.nick = newNick
+	s.identityMu.Unlock()
 	if !strings.EqualFold(oldNick, newNick) {
 		srv.notifyMonitorOffline(oldNick)
 		srv.notifyMonitorOnline(s)
@@ -215,7 +231,7 @@ func (srv *Server) handleNickRegistered(s *Session, msg *irc.Message) {
 	}
 	s.Send(nickMsg)
 	// Broadcast to shared channels
-	notified := map[string]bool{strings.ToLower(oldNick): true}
+	notified := map[string]bool{strings.ToLower(newNick): true}
 	for _, ch := range srv.channels.All() {
 		if !ch.HasMember(oldNick) && !ch.HasMember(newNick) {
 			continue
@@ -262,6 +278,12 @@ func (srv *Server) tryRegister(s *Session) {
 		return
 	}
 
+	if srv.cfg.Password != "" && !s.passwordOK {
+		s.SendNumeric(irc.ERR_PASSWDMISMATCH, "Password incorrect")
+		s.flush()
+		_ = s.conn.Close()
+		return
+	}
 	if err := srv.sessions.Add(s); err != nil {
 		s.SendNumeric(irc.ERR_NICKNAMEINUSE, s.nick, "Nickname is already in use")
 		s.nick = ""

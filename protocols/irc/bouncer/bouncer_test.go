@@ -9,6 +9,7 @@ import (
 
 	"github.com/natalie-o-perret/go-libs/protocols/irc/bouncer/history"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type recordingConn struct{ bytes.Buffer }
@@ -85,5 +86,44 @@ func TestCapabilityFiltering(t *testing.T) {
 	}
 	if !strings.Contains(got, " JOIN #test\r\n") || !strings.Contains(got, " INVITE upstream-me #test\r\n") {
 		t.Fatalf("missing transformed messages: %q", got)
+	}
+}
+
+func TestChannelStateAfterPartAndKick(t *testing.T) {
+	n := newNetwork(NetworkConfig{Name: "test"}, history.NewMemoryStore(10))
+	n.state.Nick = "me"
+	for _, line := range []string{":me JOIN #a", ":me JOIN #b", ":srv 353 me = #a :me @friend", ":srv 353 me = #b :me @friend", ":srv 332 me #b :first topic", ":friend PART #a"} {
+		n.handleUpstream(irc.MustParse(line))
+	}
+	if _, ok := n.state.Channels["#a"].Members["friend"]; ok {
+		t.Fatal("departed member remains")
+	}
+	if cs := n.state.Channels["#b"]; cs.Members["friend"] != "@" || cs.Topic != "first topic" {
+		t.Fatalf("unrelated state lost: %+v", cs)
+	}
+	n.handleUpstream(irc.MustParse(":op KICK #a me :bye"))
+	n.handleUpstream(irc.MustParse(":me PART #b"))
+	if len(n.state.Channels) != 0 {
+		t.Fatal("stale memberships")
+	}
+}
+
+func TestPasswordAndBackend(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := New(Config{Users: []UserConfig{{Name: "alice", Password: string(hash)}}})
+	if !b.authenticate("alice", "secret") || b.authenticate("alice", string(hash)) || b.authenticate("bob", "secret") {
+		t.Fatal("bcrypt authentication")
+	}
+	for _, backend := range []string{"sqlite", "typo"} {
+		if New(Config{History: HistoryConfig{Backend: backend}}).initErr == nil {
+			t.Fatal("invalid backend accepted", backend)
+		}
+	}
+	user, netName, pass := parseBouncerPass("alice:secret/with:punctuation")
+	if user != "alice" || netName != "" || pass != "secret/with:punctuation" {
+		t.Fatal("credentials split incorrectly")
 	}
 }

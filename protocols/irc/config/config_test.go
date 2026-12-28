@@ -27,3 +27,28 @@ func TestServerAccountAndSTSValidation(t *testing.T) {
 		t.Fatal("duplicate account accepted")
 	}
 }
+
+func TestBouncerConfig(t *testing.T) {
+	b := &BouncerConfig{
+		Users:    []UserConfig{{Name: "guest", Password: "secret"}},
+		Networks: []NetworkConfig{{Name: "local", Server: "127.0.0.1:6667"}},
+	}
+	cfg := Config{Bouncer: b}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*BouncerConfig){
+		func(b *BouncerConfig) { b.History.Backend = "sqlite" },
+		func(b *BouncerConfig) { b.History.Backend = "unknown" },
+		func(b *BouncerConfig) { b.TLSListen = ":6697" },
+		func(b *BouncerConfig) { b.Users = nil },
+		func(b *BouncerConfig) { b.Networks = append(b.Networks, b.Networks[0]) },
+	} {
+		test := *b
+		change(&test)
+		cfg.Bouncer = &test
+		if err := cfg.validate(); err == nil {
+			t.Fatalf("invalid configuration accepted: %+v", test)
+		}
+	}
+}

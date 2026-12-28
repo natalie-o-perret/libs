@@ -7,6 +7,7 @@ package main
 
 import (
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -36,7 +37,13 @@ func main() {
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		// Fall back to sensible defaults when no config file exists
-		if os.IsNotExist(err) {
+		explicit := false
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "config" {
+				explicit = true
+			}
+		})
+		if !explicit && errors.Is(err, os.ErrNotExist) {
 			slog.Warn("no config file found, using built-in defaults", "path", *cfgPath)
 			runWithDefaults()
 			return
@@ -101,10 +108,10 @@ func runWithDefaults() {
 	srv := server.New(server.Config{
 		Name:    "irc.local",
 		Network: "LocalNet",
-		Listen:  ":6667",
+		Listen:  "127.0.0.1:6667",
 		MOTD:    "Welcome to go-irc!",
 	})
-	slog.Info("starting ircd with defaults", "listen", ":6667")
+	slog.Info("starting ircd with defaults", "listen", "127.0.0.1:6667")
 	if err := srv.ListenAndServe(); err != nil {
 		fmt.Fprintf(os.Stderr, "ircd: %v\n", err)
 		os.Exit(1)
