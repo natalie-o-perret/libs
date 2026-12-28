@@ -1,11 +1,12 @@
 # IRC
 
 Blood ports of the Go and Roc IRC cores, with native TCP/TLS applications.
-The library uses Blood's first-party `toml`, `tls` and `tls.io` packages.
-The core library has no FFI declarations or dependency on `data`. The client app uses the SDK's POSIX poll binding for terminal input.
-Base64, IP parsing, timestamps, crypto, sockets and files use the standard library.
+The native server, client and bouncer use the system OpenSSL 3 library through `openssl.c`.
+The IRC protocol, connection lifecycle and replay stay in Blood. The client uses POSIX poll for terminal input.
+To use the IRC package as a dependency, grant `allow_ffi: true` and provide `irc.transport.OpenSSL` alongside `std.sys.Host` at a native entry point.
+The private FFI operations borrow nonblocking sockets. Blood owns their descriptors and releases the OpenSSL handles on close.
 
-Blood's cryptography and TLS are early pre-alpha and unaudited. Do not use this in production.
+The Blood SDK and the application's protocol code remain experimental and unaudited.
 The [source parity table](#source-feature-parity) separates working features, native equivalents and real gaps.
 
 ## Messages and wire boundaries
@@ -134,7 +135,10 @@ Bot reservations enforce a global slot limit, and `finish` releases both failed 
 
 ## Native applications
 
-From the repository root, use the pinned Blood SDK and native toolchain described in the [workspace setup](../../README.md#development).
+Use the pinned Blood SDK and native toolchain described in the [workspace setup](../../README.md#development).
+Install OpenSSL 3 headers, libraries, root certificates and the command-line tool.
+On Debian and Ubuntu the packages are `libssl-dev`, `ca-certificates` and `openssl`.
+Run the following commands at the repository root.
 
 ```sh
 blood pkg fetch
@@ -193,10 +197,16 @@ Its authenticated history ownership can survive restart through the file backend
 ### Configured TLS applications
 
 Server, ircd, client and bouncer accept `--config PATH` or `-config PATH`.
-Listener addresses may be explicit IPv4 or bracketed IPv6. Clients also resolve DNS names.
-TLS uses certificate chain, hostname and validity-time checks, system roots or an explicit `ca_file`.
-Every reconnect validates again. There is no insecure mode or plaintext fallback.
-TLS is currently TLS 1.3, not Go's wider protocol-version support.
+Plaintext listeners and outbound connections require literal `127.0.0.1` or `[::1]`.
+For remote clients, set `listen = ""` and bind `tls_listen` to an explicit IPv4 or bracketed IPv6 interface.
+The client and each bouncer network accept DNS names and IP addresses. TLS is on by default.
+
+OpenSSL supports TLS 1.2 and 1.3. Each connection verifies the certificate chain, validity dates and subject alternative name.
+A DNS name also sets SNI. An IP address requires an IP SAN. Use `server_name` to verify a particular DNS name when dialling an IP.
+Omit `ca_file` to use the system trust store or specify a private PEM trust bundle.
+Verification runs on every reconnect. There is no plaintext fallback.
+Use a PEM certificate chain with the leaf first and a matching unencrypted private key in a private directory.
+The handshake has a ten-second deadline. Queued IRC credentials are sent only after the handshake succeeds.
 
 Example server configuration, using disposable test credentials:
 
@@ -228,6 +238,12 @@ channels = ["#blood"]
 caps = ["server-time", "message-tags", "batch", "draft/chathistory"]
 ```
 
+For optional mutual TLS, add `client_ca_file = "clients.pem"` to `[server]` or `[bouncer]` and disable plaintext with `listen = ""`.
+The listener then requires every peer to present a valid client certificate signed by a trusted CA from that file.
+Add `tls_cert_file` and `tls_key_file` under `[client]` or each `[[bouncer.network]]` to present the client identity.
+A certificate does not replace IRC account authentication on the Blood server or bouncer.
+To use an upstream that supports SASL EXTERNAL, configure the client identity and set `sasl_mechanism = "EXTERNAL"`.
+Omit `sasl_pass`. An optional `sasl_user` sets the authorisation identity.
 Client settings also accept `sasl_user`, `sasl_pass` and `sasl_mechanism` for upstream PLAIN or SCRAM.
 Server `caps`, `motd`, `max_clients`, `ping_interval` and `ping_timeout` are validated TOML settings.
 `server.account` and `server.oper` require a real bcrypt backend and currently fail with `UnsupportedBcrypt`.
@@ -270,6 +286,13 @@ dsn = "private/bouncer-history.json"
 limit = 500
 ```
 
+With file or SQLite storage, confirmed nick changes and channel membership survive a process restart.
+Each network has its own record. A confirmed JOIN adds a dynamic channel, and PART or KICK removes it.
+Leaving a configured channel suppresses its automatic rejoin until a confirmed JOIN.
+Only upstream acknowledgements update this state. Stored messages, rejected requests and disconnects do not.
+No channel keys or passwords are saved. Rejoining a restricted channel can require manual access.
+Older snapshots start with the configured nick and channels.
+
 For SQLite storage, set `backend = "sqlite"` and `dsn = "private/bouncer-history.sqlite"` in `[bouncer.history]`.
 Use a dedicated local file in a private directory. The bouncer creates new databases with mode 0600.
 Each update replaces one validated snapshot in a SQLite transaction, using the same retention limits and sibling lock as the file backend.
@@ -285,7 +308,7 @@ Each network has one shared upstream, not one per user. `auto_connect = false` c
 The configured bouncer keeps authenticated downstreams attached while upstream is offline.
 It reconnects with a 1-30 second bounded backoff, rejoins configured/confirmed channels, removes stale visible membership and refreshes NAMES/TOPIC.
 Offline commands are refused, not queued. Failed connections and their potentially partial writes are never replayed.
-Incoming history is durably published before fan-out. Local CHATHISTORY remains available offline and after restart.
+Incoming history and confirmed session changes are published together before fan-out. Local CHATHISTORY remains available offline and after restart.
 Clients without CHATHISTORY receive recent replay on attachment. There is no delivery cursor or exactly-once promise.
 
 Registration is bounded to 10 seconds, idle connections to 60 seconds, and write queues to 64 KiB with a two-second total deadline.
@@ -323,13 +346,13 @@ blood lint
 
 The native Blood tests cover wire bytes, malformed inputs, crypto vectors, history, state transitions, routing, native loopback sockets, DCC ACKs and queue/deadline limits.
 `tests/run.sh` builds all five applications into a temporary directory, cleans them on exit and needs no `.git` metadata.
-It runs three Python 3 standard-library-only loopback suites, including the native client talking through the bouncer to the server.
+It runs four Python 3 loopback suites, including the native client talking through the bouncer to the server.
+The OpenSSL suite creates temporary certificates and checks TLS 1.2 and 1.3, client identities on both bouncer legs, IP SAN verification, SNI and SASL EXTERNAL.
 They check shared/account authentication, simultaneous bouncer users/networks, auth isolation, reconnect with live downstreams, certificate rejection, offline/durable history, routing, modes, DCC ACKs, exact bytes and non-overwrite behaviour.
 The Blood tests also cover private/restricted history ownership across restart, exclusive storage locking, corrupt recovery, limit changes and clock rollback.
 It uses no external server, container or network service.
 The benchmarks measure the tagged PRIVMSG parse/format fixture used by the Roc benchmark with runtime-built input and checked parsing.
 The nested `irc_apps` package keeps this a library, so plain `blood lint` works without unwired-export suppressions or artificial callers.
-Blood 0.0.19 currently emits nine advice-level findings in upstream `tls`, not this package.
 
 ## Source feature parity
 
@@ -344,24 +367,23 @@ Compared with Go `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7` and Roc `1c66106f29c
 | Go native client callbacks and runtime | Native equivalent | Pure action outputs plus native TCP/TLS command client. No callback registry. The client supports scripts and interactive input. The configured bouncer reconnects |
 | Go CAP LS/LIST/REQ/END, NEW/DEL and recipient rendering | Implemented | Atomic negotiation, continuation, CAP 302, server tags, events, echo, extended JOIN/NAMES, labels and monitor |
 | Go client SASL PLAIN and SCRAM SHA-256/512 | Implemented | Real TLS in configured apps, OS nonces, standard PBKDF2/HMAC, server-signature checks |
-| Go SASL EXTERNAL payload | Implemented core, blocked app | Payload codec exists. Native `tls.ClientConfig` has no client-certificate identity option |
+| Go SASL EXTERNAL payload | Implemented outbound | The native client and bouncer upstream can present a certificate and negotiate EXTERNAL |
 | Go server bcrypt accounts and OPER credentials | Blocked app | `UnsupportedBcrypt` at config load. No bcrypt API in installed Blood stdlib/packages and no approved native bcrypt integration. External verifier hooks exist |
 | Go server secure SASL PLAIN | Implemented with local tokens | TLS-only PLAIN verifies named accounts. OPER requires a second token and the same authenticated account. Go bcrypt account files remain unsupported |
-| Certificate-validating client TLS and server TLS listeners | Native equivalent | `tls`/`tls.io`, TLS 1.3, chain/name/time validation. No plaintext fallback. Client identities and TLS 1.2 are unavailable in this transport |
-| Source STS configuration | Blocked app | Native `tls.ServerPeer` exposes suite/group/ALPN but not negotiated SNI. Hostname-dependent secure policy is rejected, not guessed |
-| Client-certificate server verification | Native blocker | `tls.ServerPeer` explicitly validates no client certificate. No EXTERNAL success stub |
+| Certificate-validating client TLS and server TLS listeners | Implemented | OpenSSL 3, TLS 1.2 and 1.3, chain, name and time validation, client identities and no plaintext fallback |
+| Source STS configuration | Unsupported | STS configuration is rejected. Remote connections always require TLS |
+| Client-certificate server verification | Implemented | The server and bouncer verify client certificates when configured. Inbound EXTERNAL account mapping remains unsupported |
 | Go channel/user routing, modes and administrative handlers | Implemented with native policy | Source command families work, including metadata numerics. Native privilege checks prevent self-granted operator state and hide private/secret channels |
 | Go network CHATHISTORY and TARGETS | Implemented | Real command dispatch, membership/private ownership, batches, completeness and labels |
 | Go multi-network/multi-downstream bouncer | Implemented | Shared per-network identity, independent authenticated sockets/CAP state, lazy/autoconnect and validated TLS both ways |
-| Go bouncer history and reconnect | Native equivalent | Bounded reconnect with surviving downstreams, confirmed/configured rejoin, fresh state, offline history and durable-before-fan-out publication |
+| Go bouncer history and reconnect | Native equivalent | Bounded reconnect with surviving downstreams, confirmed/configured rejoin, persistent nick and membership overrides, offline history and durable publication before fan-out |
 | History persistence | Native equivalent | Locked atomic/fsynced file backend plus memory |
 | SQLite | Native bouncer backend | Blood uses `sql.sqlite` with a private snapshot schema. Go also supports SQLite. Their database files are independent |
-| Go TOML server/bouncer configuration | Implemented with explicit exclusions | Source field families plus client/custom CA/file history settings. bcrypt, STS and EXTERNAL configs fail closed. Port-zero and Roc positional commands remain available |
+| Go TOML server/bouncer configuration | Implemented with explicit exclusions | Source field families plus client/custom CA/file history settings. bcrypt and STS configs fail closed. Port-zero and Roc positional commands remain available |
 | Go DCC active transfers, resume offsets and XDCC pack/slot logic | Native equivalent, partial orchestration | Checked native send/receive/download and reservation completion. The progress callback supports cancelling an active download. Callers still own background tasks and reverse connections |
 | Go ircx pack listing and full flag CLI | Adapted | Pack listing, flags, channel joins and progress work with loopback peers. Downloads require an explicit destination file |
 | Passive DCC handshake, SASLprep, SCRAM channel binding and delivery cursors | Source limits too | Record/offset codecs exist where applicable. Inspected Go code does not orchestrate passive port-zero transfers or implement SASLprep/channel binding. No success stubs here |
 | Full IRC ecosystem features | Not claimed | No server links, mature Internet rate limiting, signal-driven shutdown or production-scale event loop. These are not supplied by the inspected sources either |
 
-The TLS blockers above come from the pinned native APIs, not from using a plaintext-only platform.
-Host probes also found no `pkg-config`, `openssl` command or `crypt.h` in the usual system include locations, but that is not proof that bcrypt is impossible.
-An established approved bcrypt provider is still needed. This port does not replace bcrypt, weaken TLS checks or invent an SSH transport.
+The IRC TLS adapter is tested on Linux. Blood's experimental TLS package is still used by the standalone test-fixture generator.
+The server continues to use token accounts. It cannot consume Go bcrypt records.

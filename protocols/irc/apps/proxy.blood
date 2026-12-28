@@ -11,11 +11,11 @@ priv linear struct Peer {
 }
 priv linear struct Listener { fd: std.os.Fd, secure: bool }
 
-priv fn close_network(move network: Network) needs { std.sys.Net } {
+priv fn close_network(move network: Network) needs { irc.transport.OpenSSL, std.sys.Net } {
     let Network { connections, .. } = move network
     Vec.drain_with(move connections) { move connection => { let _ = irc.transport.close(move connection) } }
 }
-priv fn close_peer(move peer: Peer) needs { std.sys.Net } {
+priv fn close_peer(move peer: Peer) needs { irc.transport.OpenSSL, std.sys.Net } {
     let Peer { connection, .. } = move peer
     let _ = irc.transport.close(move connection)
 }
@@ -129,7 +129,7 @@ priv fn replay(mut peer: Peer, mut network: Network, store: irc.history.Store) n
 }
 
 priv fn front(mut peer: Peer, mut networks: Vec<Network>, config: irc.settings.Bouncer, store: irc.history.Store)
-    needs { std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
+    needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock } fails { irc.Error, std.sys.IoError } {
     let now = std.sys.Clock.now()
     if peer.closing { peer.connection.flush()?; return }
     if peer.session.phase != .Ready && now - peer.accepted >= 10000000000 || now - peer.active >= 60000000000 { peer.closing = true; return }
@@ -187,7 +187,7 @@ priv fn front(mut peer: Peer, mut networks: Vec<Network>, config: irc.settings.B
 }
 
 priv fn upstream(mut network: Network, mut store: irc.history.Store) -> Vec<str>
-    needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { irc.Error, std.sys.IoError, std.os.Errno } {
+    needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock, std.sys.Random } fails { irc.Error, std.sys.IoError, std.os.Errno } {
     let lines: Vec<str> = []
     if !network.connections.is_empty() {
         network.connections[0].flush()?
@@ -200,16 +200,25 @@ priv fn upstream(mut network: Network, mut store: irc.history.Store) -> Vec<str>
             let before = network.state.upstream.phase
             let result = irc.bouncer.upstream(network.state, raw)?
             network.state = result.state.clone()
-            if own && msg.command == "NICK" { network.config.client.nick = network.state.upstream.nick.clone() }
+            if before == .Ready && own && msg.command == "NICK" {
+                store.confirm(network.config.name, network.config.client.channels, .Nick(network.state.upstream.nick.clone()))?
+                network.config.client.nick = network.state.upstream.nick.clone()
+            }
             if network.state.upstream.phase == .Closed { fail irc.Error.Closed }
             for line in result.upstream { network.connections[0].queue(line)? }
             if before != .Ready && network.state.upstream.phase == .Ready {
                 network.backoff_ns = 1000000000
                 for key in network.wanted.keys_view() { network.connections[0].queue(irc.line("JOIN", [network.wanted.get(key) ?? ""])?)? }
             }
-            if own && msg.command == "JOIN" { network.wanted.insert(irc.key(msg.param(0)), msg.param(0)) }
-            if own && msg.command == "PART" { let _ = network.wanted.remove(irc.key(msg.param(0))) }
-            if msg.command == "KICK" && irc.key(msg.param(1)) == irc.key(network.state.upstream.nick) { let _ = network.wanted.remove(irc.key(msg.param(0))) }
+            if before == .Ready && own && msg.command == "JOIN" {
+                store.confirm(network.config.name, network.config.client.channels, .Join(msg.param(0)))?
+                network.wanted.insert(irc.key(msg.param(0)), msg.param(0))
+            }
+            let kicked = msg.command == "KICK" && irc.key(msg.param(1)) == irc.key(network.state.upstream.nick)
+            if before == .Ready && (own && msg.command == "PART" || kicked) {
+                store.confirm(network.config.name, network.config.client.channels, .Leave(msg.param(0)))?
+                let _ = network.wanted.remove(irc.key(msg.param(0)))
+            }
             if irc.words("PING PONG CAP AUTHENTICATE 001 900 903 904 905 906 907 908").contains(msg.command) { continue }
             let outgoing = msg.clone()
             if msg.command == "PRIVMSG" || msg.command == "NOTICE" || msg.command == "TAGMSG" {
@@ -230,11 +239,11 @@ priv fn upstream(mut network: Network, mut store: irc.history.Store) -> Vec<str>
 }
 
 pub fn run(config: irc.settings.Bouncer)
-    needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Stdio }
+    needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.sys.Stdio }
     fails { irc.Error, std.sys.IoError, std.os.Errno } {
-    let identities = Vec.new_linear<tls.TlsServer>()
+    let identities = Vec.new_linear<irc.transport.ServerConfig>()
     defer { Vec.drain_with(move identities) { move identity => identity.close() } }
-    if !config.tls_listen.is_empty() { identities.push_linear(irc.transport.server_config(config.tls_cert, config.tls_key)?) }
+    if !config.tls_listen.is_empty() { identities.push_linear(irc.transport.server_config(config.tls_cert, config.tls_key, config.client_ca_file)?) }
     let archives = Vec.new_linear<irc.history.Database>()
     defer { Vec.drain_with(move archives) { move archive => { let _ = archive.close() } } }
     let sqlite = Vec.new_linear<irc.apps.archive.Database>()
@@ -252,9 +261,15 @@ pub fn run(config: irc.settings.Bouncer)
     for setting in config.networks {
         let configured = setting.clone()
         configured.client.capabilities = capabilities().keys_view().to_vec()
-        let state = irc.bouncer.start(irc.settings.client(configured.client)?, "bouncer.local", 0)?.state
         let wanted = Map.new<str, str>()
         for channel in setting.client.channels { wanted.insert(irc.key(channel), channel.clone()) }
+        for saved in store.resumes {
+            if saved.network != setting.name { continue }
+            if !saved.nick.is_empty() { configured.client.nick = saved.nick.clone() }
+            for channel in saved.joined { wanted.insert(irc.key(channel), channel.clone()) }
+            for channel in saved.removed { let _ = wanted.remove(irc.key(channel)) }
+        }
+        let state = irc.bouncer.start(irc.settings.client(configured.client)?, "bouncer.local", 0)?.state
         networks.push_linear(Network { config: configured, state, connections: Vec.new_linear<irc.transport.Connection>(), enabled: setting.auto_connect, wanted })
     }
     let listeners = Vec.new_linear<Listener>()

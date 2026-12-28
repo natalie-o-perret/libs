@@ -259,7 +259,21 @@ def configured_bouncer(server, client, bouncer, backend):
             run = subprocess.run([str(client), "--config", str(client_config), "QUIT"], capture_output=True, text=True, timeout=8)
             assert run.returncode == 0 and " 001 proxyprimary " in run.stdout, (run.stdout, run.stderr)
 
+            # Real confirmations change the next session. A rejected nickname
+            # and the message backlog in a parted channel must not change it.
+            source.send("JOIN #confirmed", "JOIN #parted", "JOIN #kicked")
+            source.fence()
+            alice.send("JOIN #parted", "JOIN #kicked")
+            alice.until(lambda line: " JOIN #kicked" in line)
+            source.send("PRIVMSG #parted history-without-membership", "KICK #kicked proxyprimary removed")
+            alice.until(lambda line: " KICK #kicked proxyprimary " in line)
+            alice.send("PART #parted", "PART #shared", "NICK restored")
+            alice.until(lambda line: " NICK restored" in line)
+            alice.send("NICK newwriter")
+            alice.until(lambda line: " 433 " in line)
+            source.fence()
             daemon.close()
+            source.until(lambda line: "restored!" in line and " QUIT " in line)
             if backend == "sqlite":
                 db = sqlite3.connect(history_file)
                 try:
@@ -269,6 +283,12 @@ def configured_bouncer(server, client, bouncer, backend):
                     db.close()
             daemon = Daemon(bouncer, ["--config", config])
             reader = attach("reader", "bob/primary:bob-private-test-token")
+            source.until(lambda line: "restored!" in line and " JOIN #confirmed" in line)
+            source.send("NAMES #confirmed", "NAMES #shared", "NAMES #parted", "NAMES #kicked")
+            names = [line for line in source.fence() if " 353 " in line]
+            assert any("#confirmed " in line and "restored" in line for line in names), names
+            for channel in ("#shared", "#parted", "#kicked"):
+                assert any(f"{channel} " in line and "restored" not in line for line in names), names
             persisted = replay(reader)
             assert any(line.endswith("after-reconnect") for line in persisted), persisted
             assert not any("second-only" in line for line in persisted), persisted
@@ -278,7 +298,7 @@ def configured_bouncer(server, client, bouncer, backend):
             second.close()
             for peer in peers:
                 peer.close()
-    print(f"PASS configured TLS bouncer ({backend}): shared networks, simultaneous users, auth isolation, fail-closed TLS, reconnect, offline/durable history")
+    print(f"PASS configured TLS bouncer ({backend}): shared networks, simultaneous users, auth isolation, fail-closed TLS, reconnect, offline/durable history, confirmed nick and channel restore")
 
 
 def main():

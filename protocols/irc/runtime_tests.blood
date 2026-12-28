@@ -256,3 +256,21 @@ test "operator tokens require named accounts and separate credentials" {
     assert (try irc.config.operators(users, "alice=bob-test-token-long")).is_err()
     assert (try irc.config.operators(.Shared("alice-test-token"), "alice=different-token-123")).is_err()
 }
+
+test "history snapshots track only upstream confirmations and accept legacy files" {
+    let store = std.json.decode<irc.history.Store>("{\"version\":1,\"next_id\":1,\"limit\":10,\"records\":[]}")?
+    assert store.resumes.is_empty()
+    store.confirm("primary", ["#default"], .Nick("relay"))?
+    store.confirm("primary", ["#default"], .Join("#Dynamic"))?
+    store.confirm("primary", ["#default"], .Leave("#DEFAULT"))?
+    store.confirm("other", [], .Join("#elsewhere"))?
+    let restored = std.json.decode<irc.history.Store>(std.json.encode(store))?
+    restored.validate()?
+    assert restored.resumes[0].nick == "relay" && restored.resumes[0].joined == ["#Dynamic"]
+    assert restored.resumes[0].removed == ["#DEFAULT"] && restored.resumes[1].joined == ["#elsewhere"]
+    restored.confirm("primary", ["#default"], .Leave("#dynamic"))?
+    restored.confirm("primary", ["#default"], .Join("#Default"))?
+    assert restored.resumes[0].joined.is_empty() && restored.resumes[0].removed.is_empty()
+    restored.resumes[0].joined = ["#room", "#ROOM"]
+    assert (try restored.validate()).is_err()
+}

@@ -3,7 +3,7 @@ namespace irc.tests
 priv fn fixture(name: str) -> str { "protocols/irc/tests/fixtures/${name}.pem" }
 
 test "native TLS transport verifies certificates and exchanges IRC bytes" {
-    provide { std.sys.Host } {
+    provide { irc.transport.OpenSSL, std.sys.Host } {
         let identity = irc.transport.server_config(fixture("cert"), fixture("key"))?
         defer identity.close()
         let config = irc.transport.client_config("example.test", fixture("root"))?
@@ -37,8 +37,8 @@ test "native TLS transport verifies certificates and exchanges IRC bytes" {
     }
 }
 
-priv fn refused_tls(config: tls.ClientConfig) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Random, std.sys.Clock }
-    fails { irc.Error, std.sys.IoError, std.os.Errno } {
+priv fn refused_tls(config: irc.transport.ClientConfig) -> bool needs { irc.transport.OpenSSL, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.TlsRoots }
+    fails { irc.Error, std.sys.IoError } {
     let identity = irc.transport.server_config(fixture("cert"), fixture("key"))?
     defer identity.close()
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
@@ -61,15 +61,28 @@ priv fn refused_tls(config: tls.ClientConfig) -> bool needs { std.sys.Net, std.s
 }
 
 test "native TLS rejects wrong host unknown root and invalid certificate time without plaintext fallback" {
-    provide { std.sys.Host } {
+    provide { irc.transport.OpenSSL, std.sys.Host } {
         let wrong_name = irc.transport.client_config("wrong.example", fixture("root"))?
         assert refused_tls(wrong_name)?
-        let untrusted = irc.transport.client_config("example.test", fixture("root"))?
-        untrusted.roots = tls.TrustStore.new()
+        let untrusted = irc.transport.client_config("example.test", "")?
         assert refused_tls(untrusted)?
         provide { std.sys.Clock.Fixed } {
             let before_validity = irc.transport.client_config("example.test", fixture("root"))?
             assert refused_tls(before_validity)?
         }
     }
+}
+
+test "remote connections require TLS, client identity pairs and explicit EXTERNAL" {
+    let remote = irc.settings.parse("[client]\nserver='irc.example.test:6697'\n")?
+    if remote.client is .Some(config) { assert config.tls }
+    assert (try irc.settings.parse("[client]\nserver='irc.example.test:6667'\ntls=false\n")).is_err()
+    assert (try irc.settings.parse("[client]\nserver='127.0.0.1:6667'\ntls=false\nca_file='ca'\n")).is_err()
+    assert (try irc.settings.parse("[client]\nserver='irc.example.test:6697'\nsasl_mechanism='EXTERNAL'\n")).is_err()
+    assert (try irc.settings.parse("[client]\nserver='irc.example.test:6697'\ntls_cert_file='cert'\n")).is_err()
+    assert (try irc.settings.parse("[server]\nlisten='0.0.0.0:6667'\n")).is_err()
+    assert (try irc.settings.parse("[server]\nlisten='[::]:6667'\n")).is_err()
+    assert (try irc.settings.parse("[server]\nlisten='127.0.0.1:6667'\nclient_ca_file='ca'\n")).is_err()
+    assert (try irc.settings.parse("[server]\nlisten=''\ntls_listen='[::]:6697'\ntls_cert_file='cert'\ntls_key_file='key'\n")).is_ok()
+    assert (try irc.settings.parse("[client]\nserver='[::1]:6667'\ntls=false\n")).is_ok()
 }

@@ -4,7 +4,49 @@ namespace irc.history
 pub struct Stored { network: str, target: str, time: str, line: str }
 
 @derive(std.Json, Eq)
-pub struct Store { version: u64 = 1, next_id: u64 = 1, limit: u64 = 500, records: Vec<Stored> = [] }
+pub struct Store {
+    version: u64 = 1, next_id: u64 = 1, limit: u64 = 500, records: Vec<Stored> = [],
+    resumes: Vec<Resume> = [],
+}
+
+/// Upstream acknowledgements only. Message history does not imply membership.
+@derive(std.Json, Eq)
+pub struct Resume { network: str, nick: str = "", joined: Vec<str> = [], removed: Vec<str> = [] }
+
+pub enum Change { Nick(str), Join(str), Leave(str) }
+
+priv fn excluding(channels: Vec<str>, target: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for channel in channels { if irc.key(channel) != target { out.push(channel.clone()) } }
+    out
+}
+
+pub fn Store.confirm(mut store: Store, network: str, configured: Vec<str>, change: Change) fails { irc.Error } {
+    let index = store.resumes.len()
+    for i in 0..store.resumes.len() { if store.resumes[i].network == network { index = i; break } }
+    let saved = if index == store.resumes.len() { Resume { network: network.clone() } } else { store.resumes[index].clone() }
+    match change {
+        .Nick(nick) => {
+            if !irc.valid_nick(nick) || nick.len() > 500 { fail irc.Error.InvalidLine }
+            saved.nick = nick.clone()
+        },
+        .Join(channel) | .Leave(channel) => {
+            if !irc.valid_channel(channel) || channel.len() > 500 { fail irc.Error.InvalidLine }
+            let key = irc.key(channel)
+            let initial = false
+            for name in configured { if irc.key(name) == key { initial = true; break } }
+            saved.joined = excluding(saved.joined, key)
+            saved.removed = excluding(saved.removed, key)
+            if change is .Join && !initial { saved.joined.push(channel.clone()) }
+            if change is .Leave && initial { saved.removed.push(channel.clone()) }
+        },
+    }
+    if saved.joined.len() + saved.removed.len() > 1024 { fail irc.Error.InvalidLimit }
+    if index == store.resumes.len() {
+        if store.resumes.len() >= 256 { fail irc.Error.InvalidLimit }
+        store.resumes.push(move saved)
+    } else { store.resumes[index] = move saved }
+}
 
 pub fn server_time(time: std.time.Timestamp) -> str {
     let civil = std.time.utc(time)
@@ -57,6 +99,20 @@ pub fn Store.query(store: Store, network: str, target: str, subcommand: str, sel
 
 pub fn Store.validate(store: Store) fails { irc.Error } {
     if store.version != 1 || store.limit > 10000 || store.next_id == 0 || store.records.len() > 100000 { fail irc.Error.HistoryCorrupt }
+    if store.resumes.len() > 256 { fail irc.Error.HistoryCorrupt }
+    let networks = Set.new<str>()
+    for saved in store.resumes {
+        if !irc.config.valid_account(saved.network) || !networks.insert(saved.network.clone()) { fail irc.Error.HistoryCorrupt }
+        if !saved.nick.is_empty() && (!irc.valid_nick(saved.nick) || saved.nick.len() > 500) { fail irc.Error.HistoryCorrupt }
+        if saved.joined.len() + saved.removed.len() > 1024 { fail irc.Error.HistoryCorrupt }
+        let channels = Set.new<str>()
+        for channel in saved.joined {
+            if !irc.valid_channel(channel) || channel.len() > 500 || !channels.insert(irc.key(channel)) { fail irc.Error.HistoryCorrupt }
+        }
+        for channel in saved.removed {
+            if !irc.valid_channel(channel) || channel.len() > 500 || !channels.insert(irc.key(channel)) { fail irc.Error.HistoryCorrupt }
+        }
+    }
     let counts = Map.new<str, u64>()
     for record in store.records {
         if record.network.is_empty() || record.network.len() > 256 || !irc.safe(record.network) || record.network != irc.key(record.network) || record.target != irc.key(record.target)
