@@ -1,6 +1,8 @@
 name: Gleam
 
 "on":
+  repository_dispatch:
+    types: [dependabot-gleam]
   push:
     paths:
       - 'gleam/**'

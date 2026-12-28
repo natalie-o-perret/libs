@@ -1,0 +1,48 @@
+name: Merge Dependabot
+
+"on":
+  workflow_run:
+    workflows: [Automation, Blood, Conformance, Gleam, Go API docs, Go CI, Roc]
+    types: [completed]
+    branches: ['dependabot/**']
+  # Retry late status reports, approvals and missed completion events.
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.repository == 'natalie-o-perret/libs' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.conclusion == 'success' &&
+         (github.event.workflow_run.event == 'pull_request' ||
+          github.event.workflow_run.event == 'push')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: dependabot-merge-${{ github.event.workflow_run.head_sha || 'retry' }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      pull-requests: read
+      statuses: read
+    steps:
+      # Only the trusted default branch supplies code. Never use a PR checkout,
+      # cache or downloaded workflow artifact in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Check current PRs and merge eligible heads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: /usr/bin/python3 -I .github/scripts/dependabot_merge.py

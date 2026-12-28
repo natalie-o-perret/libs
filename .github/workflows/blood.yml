@@ -1,6 +1,8 @@
 name: Blood
 
 "on":
+  repository_dispatch:
+    types: [dependabot-blood]
   push:
     branches: [main]
     paths:
