@@ -37,6 +37,10 @@ different throwaway secrets for a private loopback demo.
 Type `JOIN #chat`, then `DETACH`. In another terminal, connect directly to
 port 6667 using `IRC_NICK=bob` and `IRC_PASSWORD=demo-server`. Type `JOIN #chat`
 and `PRIVMSG #chat :hello Alice`. Repeat step 3 to see the missed message.
+To try two simultaneous terminals, keep the first one attached and repeat
+step 3 with `IRC_NICK=laptop`. Both terminals use the shared upstream identity
+`alice`. Send `PRIVMSG #chat :from laptop` and check that it appears on the
+other screen. Type `DETACH` in either terminal and keep chatting in the other.
 Use Ctrl+C to stop the server and bouncer when finished.
 
 ## Run the daemon
@@ -174,22 +178,43 @@ It uses verified TLS unless the host is exactly `127.0.0.1` and
 session. Use `IRC_LISTEN_PORT=0` for an ephemeral port. The listener follows
 the same TLS rules as the daemon.
 
-- One terminal can attach at a time with PASS, NICK and USER. The bouncer
-  reports its actual upstream nickname in 001. CAP reports no capabilities.
-  Local prefixes and tags are stripped. PING is answered separately on each link.
-- DETACH, QUIT and socket loss leave the upstream session running. The last
-  `IRC_HISTORY_LIMIT` missed PRIVMSG and NOTICE lines (default 100, range
-  0 to 1000) are buffered in memory, including direct messages. Set 0 to
-  disable this. On attach, the bouncer restores JOINs, replays oldest first
-  and clears the buffer after successful writes.
-- An upstream disconnect ends the local connection. The bouncer retries
-  automatically with backoff from 1 to 30 seconds. After registration, it
-  tries to rejoin up to 100 remembered channels at one per second. It never
-  stores channel keys. Rejoin keyed or invite-only channels manually.
-- Local registration allows 16 commands in 30 seconds, with a five-second
-  read timeout. Attached terminals can send 40 lines per two seconds and
-  time out after 120 seconds without a command. Upstream keepalives run
-  every 45 seconds. Registration has a 30-second deadline.
+### Share one session across devices
+
+Each terminal authenticates separately with PASS, NICK and USER. The 001
+welcome reports the shared upstream nick. `IRC_CLIENT_LIMIT` defaults to 16,
+accepts values from 1 to 64 and can be set to 1 for exclusive use. Only
+give the password to devices you trust with **all** chat and account actions.
+
+- JOIN, PART, NICK and other changes affect the shared upstream session.
+  A newly attached terminal receives the current nick and confirmed JOINs.
+  Incoming channel and private messages reach every attached terminal.
+- Outgoing PRIVMSG and NOTICE appear on the other screens after a successful
+  upstream write. This is a local copy, so the upstream can still reject the
+  message. Messages addressed to your own nick arrive only from upstream.
+  Enable `CAP REQ :echo-message` to see your other sends too. Each
+  terminal negotiates capabilities independently. CAP and keepalives stay
+  local, and the bouncer strips client-supplied prefixes and tags.
+- DETACH, QUIT, failed authentication or socket loss affects only that
+  terminal. With no terminals attached, the bouncer collects the last
+  `IRC_HISTORY_LIMIT` incoming PRIVMSG and NOTICE lines (default 100, range
+  0 to 1000). The first terminal back receives this shared backlog oldest
+  first. The bouncer clears it after the writer succeeds. A failed replay
+  can be retried on another attached terminal. Devices do not have separate
+  unread counters or histories.
+- An upstream outage leaves terminals attached. The bouncer sends a notice,
+  retries with backoff from 1 to 30 seconds and attempts to rejoin up to 100
+  remembered channels at one per second. Already attached devices receive a
+  NICK update if the server assigns a new nick. It rejects chat while offline
+  and never stores channel keys. Rejoin keyed or invite-only channels manually.
+- Local registration allows 16 commands in 30 seconds with a five-second
+  read timeout. Each terminal has its own limit of 40 lines per two seconds.
+  Shared network limits still apply. The bouncer pings terminals every 60
+  seconds and removes clients silent for 120 seconds. Upstream keepalives
+  run every 45 seconds. Registration has a 30-second deadline.
+- Each terminal has a separate writer. A failed write, a 250 ms send timeout
+  or a full 64-item mailbox disconnects that device. A welcome with JOINs and
+  a bounded replay each count as one item. Queued live messages can be lost
+  if the connection ends before the device receives them.
 - The embedding APIs `bouncer.serve` and `bouncer.connect_and_serve` retain
   their original single-session relay behaviour.
 
@@ -255,7 +280,7 @@ callers own their sockets and must close them.
 | Client SASL | PLAIN, EXTERNAL and SCRAM-SHA-256/SHA-512 payload state machines, 400-character chunks and server-signature checks. PLAIN requires an explicit TLS assertion. SCRAM permits 4096..1000000 iterations. Caller drives negotiation and base64 challenge decoding. No SASLprep |
 | Server | Commands above. No user modes, wildcard WHO/WHOIS, WHOX, configured MOTD/admin content, full ISUPPORT catalogue, SETNAME, extended-monitor, other IRCv3 capabilities, labelled responses, history TARGETS, private-message history or server federation. WHOWAS retains 100 nick/user/realname records. Historical AROUND excludes the reference message. Operator privileges do not bypass channel privileges |
 | Credentials/config | Salted PBKDF2 rather than Go's bcrypt. Secrets come from environment variables, credentials are not serialisable. No upstream config compatibility, reload or per-client host addresses |
-| Bouncer | Always-on upstream, authenticated reattachment, optional encrypted SQLite state, bounded replay and reconnect. One attached client and network per process. No automatic SASL |
+| Bouncer | Always-on upstream, authenticated reattachment, optional encrypted SQLite state, bounded replay and reconnect. Up to 64 terminals share one network per process. No automatic SASL |
 | DCC | Integer IPv4 SEND offers, RESUME/ACCEPT text and bounded raw transfers with resume and verified acknowledgements. Passive tokens parse, but no reverse negotiation. No automatic dial, dotted addresses, unknown-size/filesystem integration, progress actors or transfer manager. At most 16 MiB per transfer, 16 KiB blocks and 5-second I/O deadlines. Fractional-byte transfers and socket writes are rejected |
 | XDCC | Iroffer-style notices including fractional K/M/G sizes, and SEND request text. No serving bot, slot manager, pack CRUD or DCC orchestration |
 
@@ -276,8 +301,10 @@ python3 -B test/tls_restart.py
 
 Both CLI tests use Linux process groups and child subreaping. The TLS test
 requires Python 3.11+ with SQLite and the OpenSSL command-line tools. It creates
-a temporary CA and tests all three programmes, including a forced restart,
-rejoin, encrypted replay, writer exclusion and rejection of altered data.
+a temporary CA and tests all three programmes, including concurrent TLS
+terminals, isolated CAP and authentication, bidirectional chat, individual
+detach, forced reconnect, restart, rejoin, encrypted replay, writer exclusion
+and rejection of altered data.
 
 The other tests exercise channel permissions, SASL verifier rejection,
 history queries, operator and MONITOR state, client input limits, CAP,
