@@ -12,7 +12,17 @@ Settings :: [].{
 	}
 	password! : {} => Try(Str, _)
 	password! = |_| {
-		value = Env.var!("IRC_PASSWORD")?.to_str_try() ? |_| InvalidPassword
+		credential(Env.var!("IRC_PASSWORD")?)
+	}
+	upstream_password! : Str => Try(Str, _)
+	upstream_password! = |fallback| match Env.var!("IRC_UPSTREAM_PASSWORD") {
+		Ok(value) => credential(value)
+		Err(VarNotFound(_)) => Ok(fallback)
+		Err(err) => Err(err)
+	}
+	credential : OsStr -> Try(Str, [InvalidPassword])
+	credential = |raw| {
+		value = raw.to_str_try() ? |_| InvalidPassword
 		if value.count_utf8_bytes() < 16 or value.count_utf8_bytes() > 128 {
 			return Err(InvalidPassword)
 		}
@@ -41,3 +51,7 @@ Settings :: [].{
 expect Settings.matches("local-test-token", "local-test-token")
 expect !Settings.matches("local-test-tokeN", "local-test-token")
 expect !Settings.matches("local-test-token\u(0000)", "local-test-token")
+
+expect Settings.credential(OsStr.from_str("upstream-private-token")) == Ok("upstream-private-token")
+expect Settings.credential(OsStr.from_str("short")) == Err(InvalidPassword)
+expect Settings.credential(OsStr.from_str("upstream-private-token\r")) == Err(InvalidPassword)

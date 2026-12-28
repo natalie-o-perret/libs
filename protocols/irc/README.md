@@ -1,6 +1,7 @@
 # irc
 
-IRC building blocks for Roc.
+IRC library and local client, server and bouncer for Roc 0.1.0.
+See [Run the three apps](#run-the-three-apps) for an interactive chat and replay example.
 
 ## Irc
 
@@ -124,9 +125,12 @@ nicknames capped at 24 bytes. Authenticate with `Irc.Server` before calling
 `Room.receive`. Results contain the next state and `{ id, line }` deliveries.
 Call `Room.remove` on disconnect to notify the other members.
 
-JOIN/PART, channel PRIVMSG/NOTICE, NAMES, a fixed TOPIC and unique NICK changes
-are supported. There are no private messages, channel modes, operators or
-server links. The bounds keep a whole NAMES reply within one IRC line.
+JOIN/PART, channel and direct PRIVMSG/NOTICE, NAMES, a fixed TOPIC and unique
+NICK changes are supported. Direct messages go only to the named member,
+using RFC 1459 case matching, even outside the channel. The server replies
+with 401 for a missing PRIVMSG recipient and ignores undeliverable NOTICE.
+Channel modes, operators and server links are outside this room's scope.
+The bounds keep a whole NAMES reply within one IRC line.
 
 ### Server-owned sessions
 
@@ -147,23 +151,57 @@ recent messages. Already seen messages can repeat, and older messages are evicte
 No credentials, sockets, clock, durable storage or upstream connection live in
 this pure core. Dormant sessions still count towards the room's 12-member bound.
 
-### basic-cli applications
+## Run the three apps
 
-The executable shells in `apps/` use the same pinned basic-cli platform as the
-harness. All connections and listeners are hardcoded to `127.0.0.1`. These are
-plaintext local development tools, not Internet-facing IRC services.
-
-Set `IRC_PASSWORD` to a private random token of 16-128 UTF-8 bytes in each
-terminal. It is a shared local token, not a stored password hash. The public
-fixture below is for a disposable local check only:
+These native executables use the pinned basic-cli platform. All connections
+use plaintext on `127.0.0.1` only. Keep them on a trusted local machine.
+Build from the repository root with Roc 0.1.0.
 
 ```sh
-export IRC_PASSWORD=local-test-token
-roc protocols/irc/apps/server.roc -- 6667
-# In another terminal, with the same environment:
-roc protocols/irc/apps/client.roc -- 6667 alice 'JOIN #roc'
-# In a third terminal:
-roc protocols/irc/apps/client.roc -- 6667 bob 'JOIN #roc' 'PRIVMSG #roc :hello alice' QUIT
+roc build protocols/irc/apps/server.roc --output=irc-server
+roc build protocols/irc/apps/bouncer.roc --output=irc-bouncer
+roc build protocols/irc/apps/client.roc --output=irc-client
+```
+
+Run each of the following commands in its own terminal. The public tokens
+are disposable test fixtures. Replace them with private random tokens of
+16-128 UTF-8 bytes for local use. Keep the two credentials separate.
+
+```sh
+# 1. Start the server.
+IRC_PASSWORD=local-test-token ./irc-server 6667
+
+# 2. Keep the upstream nickname alice connected.
+IRC_UPSTREAM_PASSWORD=local-test-token IRC_PASSWORD=private-chat-token ./irc-bouncer 6668 6667 alice
+
+# 3. Connect through the bouncer.
+IRC_PASSWORD=private-chat-token ./irc-client 6668 frontend --interactive
+
+# 4. Connect Bob directly to the server.
+IRC_PASSWORD=local-test-token ./irc-client 6667 bob --interactive
+```
+
+Both clients join `#roc`. Send a message from Alice, then type `/quit` there.
+In Bob's terminal, type `/msg alice welcome back`. Run command 3 again.
+Alice keeps her nickname and receives Bob's message.
+
+### Interactive client
+
+Plain text goes to `#roc`. Use `/msg nick text` for direct messages, `/names`
+for members, `/nick name` to change nickname, `/topic`, `/part` and `/join`
+for the room, or `/help` for a reminder. Start with `//` to send a literal
+slash. Use `/quit` or EOF to detach. A final unterminated line is sent on EOF.
+
+Interactive mode polls the socket while a helper copy of the client reads
+stdin. Input can arrive in fragments, including split UTF-8. The client
+rejects malformed or oversized input. It reserves 40 of the 510 IRC bytes
+for the server's prefix. Incoming lines are quoted and escaped. The helper
+is closed on exit. When running from source, keep `roc` on PATH.
+
+### Scripted client and server
+
+```sh
+IRC_PASSWORD=local-test-token ./irc-client 6667 carol 'JOIN #roc' 'PRIVMSG #roc :hello all' QUIT
 ```
 
 The server prints `LISTEN <port>`. Port zero selects a free loopback port.
@@ -173,8 +211,9 @@ without terminating the other sessions. Transport writes have a 2-second bound.
 
 The client sends its command arguments after welcome, handles PING/PONG and
 waits for EOF after QUIT. Without QUIT it receives until disconnect or Ctrl-C.
-Output quotes and escapes received lines rather than executing terminal control
-characters. This is a scriptable client, not an interactive chat UI.
+Scripted mode also quotes and escapes received lines.
+
+### Server-owned accounts
 
 For separate accounts, set `IRC_ACCOUNTS` on the server to newline-separated
 `name=token` entries, and set `IRC_PASSWORD=name:token` on each client.
@@ -205,33 +244,48 @@ local testing only. Start the server normally, then reconnect the client after
 QUIT without running `apps/bouncer.roc`. Keep the standalone bouncer for other
 servers that do not provide persistent sessions themselves.
 
-The bouncer keeps one upstream session alive and accepts one downstream at a
-time, with the same registration/idle bounds and a 100-message recent history.
-It uses the same local token upstream and downstream. Start it beside the local
-server, then connect a client to its listening port:
+### Standalone bouncer
 
-```sh
-roc protocols/irc/apps/bouncer.roc -- 6668 6667 persistent
-roc protocols/irc/apps/client.roc -- 6668 frontend 'JOIN #roc'
-```
+The bouncer keeps one upstream session alive and accepts one downstream at a
+time, with the same registration and idle bounds and a 100-message incoming
+history. Set `IRC_PASSWORD` for clients attaching to the bouncer and
+`IRC_UPSTREAM_PASSWORD` for its connection to the server. An account login
+uses `name:token` upstream. Omitting `IRC_UPSTREAM_PASSWORD` reuses
+`IRC_PASSWORD` for compatibility. An empty or invalid value fails startup.
 
 QUIT closes only the downstream connection. Reattachment authenticates again,
-restores joined channels and replays recent incoming messages. Killing the
-bouncer loses its in-memory state. Upstream failure exits the application,
-there is no automatic reconnect or durable storage.
+restores joined channels and replays recent incoming messages. Stopping
+the bouncer loses its in-memory state.
 
-The executable test builds all three programs and launches them from Roc:
+After a registered upstream connection ends unexpectedly, the bouncer
+keeps its listener, frontend and recent history. It reconnects at most six
+times, waiting 100, 200, 400, 800, 1600 and 1600 ms before those attempts.
+Connection and registration timeouts are additional. While retrying, it
+pauses frontend I/O. It authenticates again with its last accepted nickname
+and rejoins previously confirmed channels. Each JOIN takes effect after
+the new upstream confirms it.
+
+The bouncer never retries an interrupted chat write. Messages during an
+outage can be lost. Explicit IRC ERROR, registration refusal, a changed
+welcome nickname on reconnect or exhausted retries stop the bouncer.
+The first connection at startup must succeed.
+
+### Integration tests
+
+After building the programs above, run the executable test. It checks all
+three together, including separate credentials, input split mid-character,
+direct messages while the client is offline and successful reattachment.
+A local TCP peer drops two connections to check upstream recovery,
+nickname retention, channel rejoin and history across the gap.
 
 ```sh
-roc build protocols/irc/apps/server.roc --output=irc-server
-roc build protocols/irc/apps/client.roc --output=irc-client
-roc build protocols/irc/apps/bouncer.roc --output=irc-bouncer
 roc protocols/irc/tests/apps.roc -- ./irc-server ./irc-client ./irc-bouncer
 ```
 
-The focused server-owned persistence check needs only the server binary:
+The recovery and server-owned persistence checks also run separately.
 
 ```sh
+roc protocols/irc/tests/apps.roc -- --reconnect ./irc-bouncer
 roc protocols/irc/tests/apps.roc -- ./irc-server
 ```
 
@@ -281,7 +335,9 @@ match Irc.Sasl.read(buffer, param) {
 ```
 
 Payloads are split into 400-character chunks, with a final `+` when the last one is exactly 400.
-It uses `Base64` from the `data` package, so `irc` depends on `../../data`.
+In the checkout, SASL imports `data.Base64` via `../../data/main.roc`.
+The [bundle script](../../scripts/bundle.sh) includes the same module
+inside the standalone archive under `dist/protocols/irc/`.
 
 ### CTCP and DCC
 

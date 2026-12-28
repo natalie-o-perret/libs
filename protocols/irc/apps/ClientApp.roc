@@ -4,6 +4,7 @@ import pf.Stdout
 import pf.Tcp
 import irc.Irc
 import Net
+import Interactive
 
 ClientApp :: [].{
 	run! : U16, Str, List(Str), Str => Try({}, _)
@@ -35,6 +36,9 @@ loop! = |connection, state, commands, since| {
 				return Err(ServerClosed)
 			}
 			if state.phase != Ready and out.state.phase == Ready {
+				if commands == ["--interactive"] {
+					return Interactive.run!(connection, out.state)
+				}
 				_ = send!(connection, out.state, commands)?
 				loop!(connection, out.state, [], since)
 			} else loop!(connection, out.state, commands, since)

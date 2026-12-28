@@ -10,9 +10,12 @@ Room :: [].{
 	Err : RoomState.Err
 	empty : State
 	empty = { members: Dict.empty() }
+	valid_nick : Str -> Bool
+	valid_nick = |nick| Names.nick(nick) and nick.count_utf8_bytes() <= 24
+
 	add : State, U64, Str -> Try(State, Err)
 	add = |state, id, nick| {
-		if !Names.nick(nick) or nick.count_utf8_bytes() > 24 {
+		if !valid_nick(nick) {
 			return Err(InvalidNick)
 		}
 		if state.members.len() >= 12 {
@@ -71,3 +74,8 @@ expect Room.receive(room, 1, ":admin PRIVMSG #roc :spoof") == Err(InvalidLine)
 expect Room.receive(room, 1, "PRIVMSG #roc :${Str.repeat("x", 490)}") == Err(LineTooLong)
 expect Room.remove(room, 1).map_ok(|out| (out.state.members.len(), out.deliveries)) == Ok((2, [{ id: 2, line: ":alice!roc@localhost QUIT Disconnected" }]))
 expect Room.remove(room, 99).map_ok(|out| out.state) == Ok(room)
+
+expect Room.receive(room, 1, "PRIVMSG Eve :for you").map_ok(|out| out.deliveries) == Ok([{ id: 3, line: ":alice!roc@localhost PRIVMSG eve :for you" }])
+expect Room.receive(room, 3, "NOTICE ALICE hi").map_ok(|out| out.deliveries) == Ok([{ id: 1, line: ":eve!roc@localhost NOTICE alice hi" }])
+expect Room.receive(room, 3, "NOTICE outsider hi").map_ok(|out| out.deliveries) == Ok([])
+expect Room.receive(room, 3, "PRIVMSG outsider hi").map_ok(|out| out.deliveries) == Ok([{ id: 3, line: ":irc.local 401 eve outsider :No such nick" }])
