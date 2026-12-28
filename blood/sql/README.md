@@ -8,6 +8,8 @@ Blood already provides SQL values, typed conversions, database adapters and
 transaction lifecycles. This package adds only the missing explicit mapper and
 query behaviour. It does not wrap the database or emulate SQL with collections.
 
+[Ecosystem comparison](../../docs/ecosystem/blood.md#sql)
+
 ## Explicit bindings
 
 Blood closures cannot be stored in a mapper. Implement `typed_sql.scan.Mapper`

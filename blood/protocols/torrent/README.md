@@ -4,6 +4,8 @@ Blood ports of the Roc and Go torrent libraries' bencode, metainfo, tracker,
 peer wire, bitfield, piece and sequential download paths.
 SHA-1 comes from `std.crypto.sha1`. There is no separate crypto implementation.
 
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#protocolstorrent)
+
 ## Use
 
 - `torrent.bencode.decode`, `decode_prefix`, `encode`: binary values and dictionary

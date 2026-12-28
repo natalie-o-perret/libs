@@ -10,6 +10,8 @@ The [source mapping guide](PARITY.md) and [per-export inventory](API_MATRIX.md) 
 implemented forms, native equivalents, eager adaptations, and blocked exports.
 This is not a claim of complete lazy or I/O-sequence parity.
 
+[Ecosystem comparison](../../docs/ecosystem/blood.md#functionalish)
+
 ## Use
 
 Add this folder as a workspace member, then depend on it:

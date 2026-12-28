@@ -8,6 +8,8 @@ Ports of [go/protocols](https://github.com/natalie-o-perret/libs/tree/main/go/pr
 Gleam's native `Result`, `Option`, and collection functions replace the relevant
 parts of `go/functionalish`.
 
+[Compare these libraries with ecosystem alternatives](../docs/ecosystem/gleam.md)
+
 ## Packages
 
 | Directory | Package | Scope |

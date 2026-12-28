@@ -3,6 +3,8 @@
 FTP codec, client, filesystem server and concurrent local daemon for Erlang/OTP.
 Ported from the upstream Go `ftp` module. Version 0.1.0, MIT licensed.
 
+[Ecosystem comparison](../../../docs/ecosystem/gleam.md#gleam-protocolsftp)
+
 ## Source coverage
 
 | Go source | Gleam module | Coverage |

@@ -2,6 +2,8 @@
 
 Run the commands below from `roc/` unless a package specifies otherwise.
 
+[Compare these libraries with ecosystem alternatives](../docs/ecosystem/roc.md)
+
 ## Packages
 
 Each directory with a `main.roc` package header is its own Roc package.

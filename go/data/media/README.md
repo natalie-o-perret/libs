@@ -4,6 +4,9 @@ Import `github.com/natalie-o-perret/libs/go/data/media`. Install FFmpeg for
 media and [build libs-archive](../../../docs/media.md) for compressed files.
 Put the tools on PATH. The Go package uses the standard library.
 
+[Ecosystem comparison](../../../docs/ecosystem/go.md#data) and
+[ZIP results](../../../docs/ecosystem/measurements.md#reading-one-member-of-a-zip)
+
 ## Use
 
 ```go

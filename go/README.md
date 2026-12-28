@@ -2,6 +2,8 @@
 
 Protocol, SQL, structured-data, OpenAPI and functional programming libraries for Go.
 
+[Compare these libraries with ecosystem alternatives](../docs/ecosystem/go.md)
+
 ## Modules
 
 The eight libraries below are independent Go modules. Each has its own

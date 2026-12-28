@@ -6,6 +6,8 @@ See [multiple upstreams and per-device history](SESSIONS.md),
 [Persistent bouncer history](#persistent-bouncer-history) for deployment options.
 See [Run the three apps](#run-the-three-apps) for an interactive chat and replay example.
 
+[Ecosystem comparison](../../../docs/ecosystem/roc.md#protocolsirc)
+
 ## Irc
 
 Parses and formats IRC lines (RFC 1459, RFC 2812), with IRCv3 message tags.

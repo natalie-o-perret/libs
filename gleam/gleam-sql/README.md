@@ -6,6 +6,8 @@ Gleam 1.19 or newer. SQLite is the supported backend, through `esqlite` 0.10.0
 (Apache-2.0). Building its bundled SQLite NIF needs a C compiler, make, rebar3
 and Erlang development headers. No database server is needed.
 
+[Ecosystem comparison](../../docs/ecosystem/gleam.md#gleam-sql)
+
 ## Typed queries
 
 ```gleam

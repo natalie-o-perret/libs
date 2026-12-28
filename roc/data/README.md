@@ -2,6 +2,8 @@
 
 Structured-data codecs and formatting for Roc.
 
+[Ecosystem comparison](../../docs/ecosystem/roc.md#data)
+
 ## Validation profiles
 
 Each codec exposes `validate(text, version)` with an explicit profile:

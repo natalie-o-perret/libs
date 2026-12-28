@@ -6,6 +6,8 @@ Package and namespace: `http_helpers`. It can coexist with Blood's first-party
 This ports the Roc `Http.Form`, `Links`, `Retry` and OpenAPI `Parameters` helpers.
 It is not another HTTP client or server. Use Blood's `http` for transport.
 
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#protocolshttp)
+
 ## API
 
 - `http_helpers.form.component(text)`, `encode(pairs)` and `decode(text)` preserve

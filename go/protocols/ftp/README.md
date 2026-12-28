@@ -8,6 +8,8 @@ A focused, embeddable FTP + FTPS library and server in pure Go.
 > RFC 2389 FEAT, RFC 2428 EPSV/EPRT, RFC 2640 UTF-8, RFC 3659 SIZE/MDTM/MLSx.
 > No CGo. No reflection. Cleanly composable.
 
+[Ecosystem comparison](../../../docs/ecosystem/go.md#protocolsftp)
+
 ## Packages
 
 | Package | Import path | Purpose |

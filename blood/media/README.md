@@ -36,3 +36,5 @@ fail with `media.Error` or `std.sys.IoError`.
 Only regular local files are accepted. Each tool runs directly with an argument
 vector and a 30-second timeout. Metadata and listings are limited to 1 MiB,
 decoded media to 128 MiB and archive members to 64 MiB with a 256 MiB total.
+
+[Ecosystem comparison](../../docs/ecosystem/blood.md#media)

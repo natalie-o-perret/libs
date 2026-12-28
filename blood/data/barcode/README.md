@@ -4,6 +4,8 @@ Barcode encoding and decoding through the native ZXing-C++ C API. No barcode
 algorithms are implemented here. Images are tightly packed grayscale bytes, so
 callers can convert pixels without depending on Blood's image package.
 
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#databarcode)
+
 ## Native dependency
 
 Use the shared ZXing-C++ 3.1.1 library with readers, writers and the C API enabled.

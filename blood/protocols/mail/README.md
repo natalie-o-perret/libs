@@ -4,6 +4,8 @@ Package and namespace: `mail`. No dependencies or host capabilities.
 This ports the Roc SMTP, POP3 and plain-text MIME wire profile. Base64 uses
 `std.enc`, not a duplicate codec or a dependency on another local port.
 
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#protocolsmail)
+
 ## SMTP
 
 `mail.smtp.Command` covers EHLO, HELO, MAIL FROM, RCPT TO, DATA, RSET, NOOP,

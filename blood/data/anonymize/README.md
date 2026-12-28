@@ -32,3 +32,5 @@ Pathological random sources fail instead of looping forever.
 This masks identifiers, not all personal information.
 It does not guarantee distinct replacements for different original values.
 Review output before sharing it.
+
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#dataanonymize)

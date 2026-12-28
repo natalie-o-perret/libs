@@ -4,16 +4,23 @@ Libraries for Blood, Clojure, Gleam, Go and Roc. Each language keeps its own bui
 tools and package layout. Run the commands in each guide from its language
 directory.
 
-| Language | Start here | IRC |
-| --- | --- | --- |
-| [Blood](blood/) | [Build and test the workspace](blood/README.md) | [CLI and bouncer](blood/protocols/irc/) |
-| [Clojure](clojure/) | [Use the JVM modules](clojure/README.md) | [Client, server and bouncer](clojure/protocols/irc/) |
-| [Gleam](gleam/) | [Build the Erlang packages](gleam/README.md) | [CLI and bouncer](gleam/gleam-protocols/irc/) |
-| [Go](go/) | [Use the Go modules](go/README.md) | [CLI and bouncer](go/protocols/irc/) |
-| [Roc](roc/) | [Build standalone packages](roc/README.md) | [CLI and bouncer](roc/protocols/irc/) |
+| Language | Start here | IRC | Ecosystem |
+| --- | --- | --- | --- |
+| [Blood](blood/) | [Build and test the workspace](blood/README.md) | [CLI and bouncer](blood/protocols/irc/) | [Compare](docs/ecosystem/blood.md) |
+| [Clojure](clojure/) | [Use the JVM modules](clojure/README.md) | [Client, server and bouncer](clojure/protocols/irc/) | [Compare](docs/ecosystem/clojure.md) |
+| [Gleam](gleam/) | [Build the Erlang packages](gleam/README.md) | [CLI and bouncer](gleam/gleam-protocols/irc/) | [Compare](docs/ecosystem/gleam.md) |
+| [Go](go/) | [Use the Go modules](go/README.md) | [CLI and bouncer](go/protocols/irc/) | [Compare](docs/ecosystem/go.md) |
+| [Roc](roc/) | [Build standalone packages](roc/README.md) | [CLI and bouncer](roc/protocols/irc/) | [Compare](docs/ecosystem/roc.md) |
 
 All five implementations include FTP, IRC, SFTP, BitTorrent and structured
 data libraries. The guides describe the features available in each language.
+
+## Choosing a library
+
+[Compare each component with ecosystem alternatives](docs/ecosystem/README.md).
+The inventory links to code and tests, explains where other libraries fit
+better and includes [reproducible comparisons](docs/ecosystem/measurements.md)
+for ZIP reads and parallel maps.
 
 ## Images, audio, video and archives
 

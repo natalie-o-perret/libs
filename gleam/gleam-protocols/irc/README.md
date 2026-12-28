@@ -6,6 +6,8 @@ multi-network bouncer for Gleam's Erlang target. Version 0.1.0.
 Use Gleam 1.19, Erlang/OTP 29, rebar3 and a C compiler. The SQLite driver
 `esqlite` builds a native library even when you use in-memory history.
 
+[Ecosystem comparison](../../../docs/ecosystem/gleam.md#gleam-protocolsirc)
+
 ## Run all three locally
 
 In each terminal, start in `gleam-protocols/irc`. These examples use two

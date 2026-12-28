@@ -4,6 +4,8 @@ SFTP v3 codecs, sequential clients, virtual and durable filesystem backends,
 and OTP SSH adapters. Erlang target, Gleam 1.19+, OTP 29 with `ssh`, `crypto`
 and `public_key` installed. MIT licensed, including the upstream notice.
 
+[Ecosystem comparison](../../../docs/ecosystem/gleam.md#gleam-protocolssftp)
+
 ## Parity
 
 | Go source | Gleam module | Status and differences |

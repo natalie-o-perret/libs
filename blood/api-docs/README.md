@@ -4,6 +4,8 @@ Scalar and Swagger UI pages, explicit JSON schemas, typed parameter bindings and
 Ports the Roc page generators and the Go `api-docs` package using Blood's native `http`, `std.json` and service layers.
 There is no Go reflection or source analyser hidden behind the API.
 
+[Ecosystem comparison](../../docs/ecosystem/blood.md#api-docs)
+
 ## Run the example
 
 Add `api-docs/examples/tasks` as a workspace member, then run from the workspace root:

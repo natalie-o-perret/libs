@@ -9,6 +9,8 @@ The wire contract is draft-ietf-secsh-filexfer-02, matching the Roc package.
 This does not reproduce the Go source's inconsistent packet numbers, split
 timestamp flags or missing NAME count.
 
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#protocolssftp)
+
 ## Wire API
 
 ```blood

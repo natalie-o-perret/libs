@@ -9,6 +9,8 @@ This is a useful subset, not complete Go API or output compatibility.
 Unsupported cases return errors where an API exists. Missing capabilities do
 not have placeholder APIs.
 
+[Ecosystem comparison](../../docs/ecosystem/gleam.md#gleam-data)
+
 ## Shared values
 
 ```gleam

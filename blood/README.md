@@ -3,6 +3,8 @@
 Companion to the [Go](../go) and [Roc](../roc) packages in this repository.
 Run the development commands from `blood/` unless a package specifies otherwise.
 
+[Compare these libraries with ecosystem alternatives](../docs/ecosystem/blood.md)
+
 ## Packages
 
 Each directory with a `package.blood` is its own Blood package.

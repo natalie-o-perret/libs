@@ -7,6 +7,8 @@ The port aims to preserve Go library behaviour. Clojure's persistent collections
 lazy sequences, transducers and threading macros replace the corresponding
 Go wrappers. JVM libraries supply established codecs and transports where useful.
 
+[Compare these libraries with ecosystem alternatives](../docs/ecosystem/clojure.md)
+
 ## Modules
 
 Each directory has its own `deps.edn` and can be used independently.

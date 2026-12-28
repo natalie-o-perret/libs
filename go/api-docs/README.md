@@ -17,6 +17,8 @@ library.
 | `ui/swagger` | Swagger UI handler with embedded or CDN-hosted assets    |
 | `goapi-gen`  | Optional source analyser for writing a static spec       |
 
+[Ecosystem comparison](../../docs/ecosystem/go.md#api-docs)
+
 ## Install
 
 ```bash

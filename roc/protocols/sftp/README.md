@@ -32,6 +32,8 @@ are preserved. Truncated or trailing status fields are rejected.
 Only the stream decoder's `Incomplete` asks for more bytes. An incomplete typed
 packet is malformed, not a reason to append bytes from the next frame.
 
+[Ecosystem comparison](../../../docs/ecosystem/roc.md#protocolssftp)
+
 ## File attributes
 
 ```roc

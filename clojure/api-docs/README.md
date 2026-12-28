@@ -39,6 +39,8 @@ Requests use Ring's `:uri`, `:query-string`, lowercase string header names, and 
 JSON string or input stream body. Handlers receive the Ring request and decoded
 input. Return JSON-serialisable data, not a Ring response.
 
+[Ecosystem comparison](../../docs/ecosystem/clojure.md#api-docs)
+
 ## Runtime contract
 
 - Parameters decode to top-level keyword keys, overridden by `:key`. Path

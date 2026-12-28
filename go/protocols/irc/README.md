@@ -9,6 +9,8 @@ A client, server, and bouncer implementation for IRC in Go.
 
 > Full IRC protocol client & server library - IRC bouncer - XDCC file transfers - IRCv3 - pure Go - no CGo.
 
+[Ecosystem comparison](../../../docs/ecosystem/go.md#protocolsirc)
+
 ## Features
 
 | Layer                   | What you get                                                                                        |

@@ -4,6 +4,8 @@ Pure structured-data helpers for Blood.
 Uses `std.json.Value`, including its exact number tokens, rather than a separate value tree.
 The package has no filesystem, network or process capabilities.
 
+[Ecosystem comparison](../../docs/ecosystem/blood.md#data)
+
 ## JSON pointers
 
 Ported from Roc's [`DataPointer`](../../roc/data/DataPointer.roc)

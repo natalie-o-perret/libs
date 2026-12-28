@@ -11,6 +11,8 @@ A focused, composable BitTorrent protocol library for Go 1.26.3+.
 > This library implements the core BitTorrent protocol (BEP 3) with a clean,
 > package-per-concern design. No reflection. No global state. Pure stdlib.
 
+[Ecosystem comparison](../../../docs/ecosystem/go.md#protocolstorrent)
+
 ## Packages
 
 | Package | Import path | Description |

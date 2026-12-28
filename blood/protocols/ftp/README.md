@@ -11,6 +11,8 @@ in-memory backends, bounded supervision and the `ftpd` TOML-configured executabl
 > Plain FTP exposes passwords and data. The server refuses cleartext passwords
 > by default. Local plaintext tests explicitly opt in.
 
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#protocolsftp)
+
 ## Dependencies and authority
 
 The manifest declares `.Net`, `.Clock`, `.Random`, `.Fs`, `.Scheduler`, test `.Env`,
