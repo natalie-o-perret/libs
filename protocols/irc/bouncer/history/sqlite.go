@@ -35,6 +35,12 @@ func NewSQLiteStore(dsn string, limit int) (*SQLiteStore, error) {
  CREATE TABLE IF NOT EXISTS irc_session (
  network TEXT PRIMARY KEY, server TEXT NOT NULL, initial_nick TEXT NOT NULL,
  nick TEXT NOT NULL, channels TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS irc_devices (
+ id INTEGER PRIMARY KEY, network TEXT NOT NULL, account TEXT NOT NULL, device TEXT NOT NULL,
+ UNIQUE(network,account,device));
+ CREATE TABLE IF NOT EXISTS irc_cursors (
+ owner INTEGER NOT NULL REFERENCES irc_devices(id) ON DELETE CASCADE,
+ target TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(owner,target));
  CREATE INDEX IF NOT EXISTS irc_target ON irc_history(network,target,id);`)
 	if err != nil {
 		_ = db.Close()
@@ -45,48 +51,67 @@ func NewSQLiteStore(dsn string, limit int) (*SQLiteStore, error) {
 
 // Append inserts and trims atomically, even for messages with equal timestamps.
 func (s *SQLiteStore) Append(network, target string, t time.Time, msg *irc.Message) error {
+	_, err := s.AppendIndexed(network, target, t, msg)
+	return err
+}
+
+func (s *SQLiteStore) AppendIndexed(network, target string, t time.Time, msg *irc.Message) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.Exec("INSERT INTO irc_history(network,target,received,line) VALUES(?,?,?,?)", network, target, t.UnixNano(), msg.String())
+	result, err := tx.Exec("INSERT INTO irc_history(network,target,received,line) VALUES(?,?,?,?)", network, target, t.UnixNano(), msg.String())
 	if err != nil {
-		return err
+		return 0, err
 	}
 	_, err = tx.Exec(`DELETE FROM irc_history WHERE network=? AND target=? AND id<=(
  SELECT id FROM irc_history WHERE network=? AND target=? ORDER BY id DESC LIMIT 1 OFFSET ?)`, network, target, network, target, s.limit)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return tx.Commit()
+	id, err := result.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
 
 // Query uses the same filters and order as the in-memory ring.
 func (s *SQLiteStore) Query(network, target string, q Query) ([]*Entry, error) {
-	rows, err := s.db.Query("SELECT received,line FROM irc_history WHERE network=? AND target=? ORDER BY id DESC LIMIT ?", network, target, s.limit)
+	entries, _, err := s.load(network, target, 0, s.limit)
 	if err != nil {
 		return nil, err
+	}
+	return filter(entries, q), nil
+}
+
+func (s *SQLiteStore) load(network, target string, after int64, limit int) ([]*Entry, int64, error) {
+	var last int64
+	rows, err := s.db.Query("SELECT id,received,line FROM irc_history WHERE network=? AND target=? AND id>? ORDER BY id DESC LIMIT ?", network, target, after, limit)
+	if err != nil {
+		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 	var entries []*Entry
 	for rows.Next() {
-		var ns int64
+		var id, ns int64
 		var line string
-		if err := rows.Scan(&ns, &line); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &ns, &line); err != nil {
+			return nil, 0, err
 		}
+		last = max(last, id)
 		msg, err := irc.Parse(line)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		entries = append(entries, &Entry{Time: time.Unix(0, ns).UTC(), Msg: msg})
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	slices.Reverse(entries)
-	return filter(entries, q), nil
+	return entries, last, nil
 }
 
 func (s *SQLiteStore) Close() error { return s.db.Close() }

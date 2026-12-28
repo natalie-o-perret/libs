@@ -110,7 +110,7 @@ type NetworkState struct {
 // Network manages one upstream IRC connection.
 type Network struct {
 	cfg         NetworkConfig
-	history     history.Store
+	history     history.DeviceStore
 	client      *goclient.Client
 	upstreamTLS *tls.Config
 	resume      history.Session // Updated by the serial upstream reader, independent of live members.
@@ -124,7 +124,7 @@ type Network struct {
 	downstreams []*DownstreamSession
 }
 
-func newNetwork(cfg NetworkConfig, hist history.Store) *Network {
+func newNetwork(cfg NetworkConfig, hist history.DeviceStore) *Network {
 	return &Network{
 		cfg:     cfg,
 		ready:   make(chan struct{}),
@@ -134,10 +134,18 @@ func newNetwork(cfg NetworkConfig, hist history.Store) *Network {
 }
 
 // attach registers a downstream for fan-out.
-func (n *Network) attach(ds *DownstreamSession) {
+func (n *Network) attach(ds *DownstreamSession) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if ds.device.ID != "" {
+		for _, other := range n.downstreams {
+			if ds.device == other.device {
+				return false
+			}
+		}
+	}
 	n.downstreams = append(n.downstreams, ds)
+	return true
 }
 
 // detach removes a downstream.
@@ -153,12 +161,13 @@ func (n *Network) detach(ds *DownstreamSession) {
 }
 
 // fanOut sends msg to all attached downstreams.
-func (n *Network) fanOut(msg *irc.Message) {
+func (n *Network) fanOut(msg *irc.Message, target string, position int64) {
 	n.mu.RLock()
 	dss := append([]*DownstreamSession(nil), n.downstreams...)
 	n.mu.RUnlock()
 	for _, ds := range dss {
 		ds.send(msg)
+		ds.delivered(target, position)
 	}
 }
 
@@ -347,6 +356,8 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 	}
 
 	// Store channel and private-message history.
+	var recorded string
+	var position int64
 	if msg.Command == irc.PRIVMSG || msg.Command == irc.NOTICE {
 		if len(msg.Params) >= 2 {
 			target := strings.ToLower(msg.Params[0])
@@ -371,7 +382,10 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 						t = pt
 					}
 				}
-				if err := n.history.Append(n.cfg.Name, target, t, msg); err != nil {
+				id, err := n.history.AppendIndexed(n.cfg.Name, target, t, msg)
+				if err == nil {
+					recorded, position = target, id
+				} else {
 					slog.Error("store history", "network", n.cfg.Name, "err", err)
 				}
 			}
@@ -386,7 +400,7 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 	if _, ok := out.Tags.Get("time"); !ok {
 		out.Tags["time"] = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	}
-	n.fanOut(out)
+	n.fanOut(out, recorded, position)
 	// An attach may precede the auto-JOIN replies. Replay a channel only once
 	// the upstream has confirmed membership for the current identity.
 	if msg.Command == irc.JOIN && msg.Prefix != nil && msg.Param(0) != "" {
@@ -396,10 +410,7 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 		n.mu.RUnlock()
 		if self {
 			for _, ds := range sessions {
-				ds.wmu.Lock()
-				automatic := !ds.caps[irc.CapChatHistory]
-				ds.wmu.Unlock()
-				if automatic {
+				if ds.automaticReplay() {
 					ds.replayTarget(n, strings.ToLower(msg.Params[0]))
 				}
 			}
@@ -422,6 +433,7 @@ type DownstreamSession struct {
 	user       string
 	caps       map[string]bool
 	capVersion int
+	device     history.Device
 }
 
 func newDownstreamSession(conn net.Conn, b *Bouncer) *DownstreamSession {
@@ -600,8 +612,12 @@ func (ds *DownstreamSession) run() {
 			ds.nick = nick
 			ds.user = user
 			ds.caps = caps
+			if !ds.identify(n, passUser, user) || !n.attach(ds) {
+				n.delivery.Unlock()
+				ds.send(&irc.Message{Command: irc.ERROR, Params: []string{"Invalid, active or unavailable device"}})
+				return
+			}
 			ds.network = n
-			n.attach(ds)
 
 			registered = true
 
@@ -662,7 +678,7 @@ func (ds *DownstreamSession) run() {
 			continue
 		}
 		switch msg.Command {
-		case irc.QUIT:
+		case irc.QUIT, "DETACH":
 			// Detach only this device. The upstream session must survive.
 			return
 		case irc.PING:
@@ -915,7 +931,10 @@ func (ds *DownstreamSession) sendHistory(target string, entries []irc.ChatHistor
 
 func (ds *DownstreamSession) sendHistoryBatch(batchType, target string, entries []irc.ChatHistoryEntry, complete bool) {
 	batchID := ""
-	if ds.caps[irc.CapBatch] {
+	ds.wmu.Lock()
+	batch := ds.caps[irc.CapBatch]
+	ds.wmu.Unlock()
+	if batch {
 		batchID = rand.Text()
 		tags := irc.Tags{}
 		if complete {
@@ -989,11 +1008,11 @@ func (ds *DownstreamSession) replayState(n *Network) {
 		}
 		ds.sendNumeric(irc.RPL_ENDOFNAMES, chanName, "End of /NAMES list")
 
-		if !ds.caps[irc.CapChatHistory] {
+		if ds.automaticReplay() {
 			ds.replayTarget(n, chanName)
 		}
 	}
-	if !ds.caps[irc.CapChatHistory] {
+	if ds.automaticReplay() {
 		for _, name := range queries {
 			ds.replayTarget(n, name)
 		}
@@ -1001,16 +1020,22 @@ func (ds *DownstreamSession) replayState(n *Network) {
 }
 
 func (ds *DownstreamSession) replayTarget(n *Network, target string) {
-	stored, err := n.history.Query(n.cfg.Name, target, history.Query{Limit: chatHistoryLimit})
+	stored, position, err := ds.backlog(n, target)
 	if err != nil {
 		slog.Error("replay history", "network", n.cfg.Name, "err", err)
+		if ds.device.ID != "" {
+			_ = ds.conn.Close()
+		}
 		return
 	}
 	entries := make([]irc.ChatHistoryEntry, len(stored))
 	for i, entry := range stored {
 		entries[i] = irc.ChatHistoryEntry{Time: entry.Time, Msg: entry.Msg}
 	}
-	ds.sendHistory(target, entries, true)
+	if len(entries) > 0 || ds.device.ID == "" {
+		ds.sendHistory(target, entries, true)
+		ds.delivered(target, position)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1034,7 +1059,7 @@ func New(cfg Config) *Bouncer {
 		log:      slog.Default(),
 	}
 
-	var hist history.Store
+	var hist history.DeviceStore
 	switch cfg.History.Backend {
 	case "", "memory":
 		hist = history.NewMemoryStore(cfg.History.Limit)

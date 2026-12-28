@@ -19,9 +19,12 @@ def unused_port():
         return sock.getsockname()[1]
 
 
-def launch(stack, exe, *args, password=''):
+def launch(stack, exe, *args, password='', device=None):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('IRC_')}
+    if device is not None:
+        env['IRC_DEVICE_ID'] = device
     p = stack.enter_context(subprocess.Popen(
-        [BIN / exe, *args], env=dict(os.environ, IRC_PASSWORD=password),
+        [BIN / exe, *args], env=dict(env, IRC_PASSWORD=password),
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
     stack.callback(p.kill)
     return p
@@ -40,10 +43,10 @@ def daemon(stack, name, conf, port):
 
 
 class Chat:
-    def __init__(self, stack, port, nick, password='', ca=None):
+    def __init__(self, stack, port, nick, password='', ca=None, device=None):
         tls = ['-tls', '-ca-file', ca] if ca else []
         self.proc = launch(stack, 'irc', '-server', f'127.0.0.1:{port}',
-                           '-nick', nick, *tls, password=password)
+                           '-nick', nick, *tls, password=password, device=device)
         self.lines = queue.Queue()
 
         def read():
@@ -68,7 +71,7 @@ class Chat:
                 raise AssertionError((needle, seen))
             seen.append(line)
             if needle in line:
-                return
+                return seen
 
     def quit(self):
         self.send('/quit')
@@ -124,6 +127,13 @@ password="server-pass"
 server="127.0.0.1:{port}"
 auto_connect=false
 {upstream}
+[[bouncer.network]]
+name="other"
+nick="eve"
+password="server-pass"
+server="127.0.0.1:{port}"
+auto_connect=false
+{upstream}
 [bouncer.history]
 backend="sqlite"
 dsn="{(tmp / 'chat.sqlite').as_posix()}"
@@ -174,7 +184,7 @@ limit=12
         bouncer.terminate()
         bouncer.wait(timeout=4)
         bob.wait(' QUIT ')
-        daemon(stack, 'ircb', config, proxy)
+        restarted = daemon(stack, 'ircb', config, proxy)
         restored = connect(proxy, 'alice', password)
         restored.wait(' 001 ally ')
         # Direct and channel history can be interleaved with the JOIN reply.
@@ -186,6 +196,44 @@ limit=12
         restored.send('/msg #chat survived restart')
         bob.wait('PRIVMSG #chat :survived restart')
         restored.quit()
+
+        # Two upstream identities in this process, two devices on the first
+        # and the same device name on the second. Use live messages as barriers.
+        phone = connect(proxy, 'one', password, device='phone')
+        laptop = connect(proxy, 'two', password, device='laptop')
+        eve = connect(proxy, 'three', 'guest/other:local-only', device='phone')
+        for terminal in (phone, laptop):
+            terminal.wait(' 001 ally ')
+            terminal.wait('PRIVMSG alice :private message')
+        eve.wait(' 001 eve ')
+        duplicate = connect(proxy, 'copy', 'GUEST/local:local-only', device='phone')
+        duplicate.wait('Invalid, active or unavailable device')
+        assert duplicate.proc.wait(timeout=4) != 0
+        bob.send('/msg ally before detach')
+        for terminal in (phone, laptop):
+            terminal.wait('PRIVMSG ally :before detach')
+        phone.quit()
+        bob.send('/msg ally missed on phone')
+        laptop.wait('PRIVMSG ally :missed on phone')
+        bob.send('/msg eve private to eve')
+        assert not any('PRIVMSG ally' in line for line in eve.wait('PRIVMSG eve :private to eve'))
+        laptop.quit()
+        eve.quit()
+        # Persisted, independently ordered delivery positions survive restart.
+        restarted.terminate()
+        restarted.wait(timeout=4)
+        bob.wait(' QUIT ')
+        daemon(stack, 'ircb', config, proxy)
+        phone = connect(proxy, 'four', password, device='phone')
+        laptop = connect(proxy, 'five', password, device='laptop')
+        laptop.wait(' 001 ally ')
+        replay = phone.wait('PRIVMSG ally :missed on phone')
+        assert not any('before detach' in line or 'private to eve' in line for line in replay)
+        bob.send('/msg ally now live')
+        for terminal in (phone, laptop):
+            lines = terminal.wait('PRIVMSG ally :now live')
+            assert len([line for line in lines if ' PRIVMSG ' in line]) == 1, lines
+            terminal.quit()
         bob.quit()
         print('IRC chat, authentication, detach, rejoin and restart passed, TLS:', secure)
 
