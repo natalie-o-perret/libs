@@ -3,6 +3,8 @@ package bouncer
 import (
 	"bytes"
 	"net"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +127,41 @@ func TestPasswordAndBackend(t *testing.T) {
 	user, netName, pass := parseBouncerPass("alice:secret/with:punctuation")
 	if user != "alice" || netName != "" || pass != "secret/with:punctuation" {
 		t.Fatal("credentials split incorrectly")
+	}
+}
+
+func TestResumeConfirmedSession(t *testing.T) {
+	config := Config{History: HistoryConfig{Backend: "sqlite", DSN: filepath.Join(t.TempDir(), "history.db")},
+		Networks: []NetworkConfig{{Name: "net", Server: "localhost:6697", Nick: "me"}}}
+	open := func() *Network {
+		b := New(config)
+		if b.initErr != nil {
+			t.Fatal(b.initErr)
+		}
+		return b.networks["net"]
+	}
+	n := open()
+	n.state.Nick = "me"
+	for _, line := range []string{
+		":other JOIN #unrelated", ":me JOIN #A", ":me JOIN #b", ":me JOIN #c",
+		":other PART #a", ":op KICK #b me :bye", ":me PART #c", ":me NICK :again",
+	} {
+		n.handleUpstream(irc.MustParse(line))
+	}
+	if err := n.history.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n = open()
+	if n.resume.Nick != "again" || !slices.Equal(n.resume.Channels, []string{"#a"}) || len(n.state.Channels) != 0 {
+		t.Errorf("wrong restored session: %+v, live: %+v", n.resume, n.state)
+	}
+	if err := n.history.Close(); err != nil {
+		t.Fatal(err)
+	}
+	config.Networks[0].Server = "elsewhere:6697"
+	n = open()
+	defer func() { _ = n.history.Close() }()
+	if n.resume.Nick != "" || len(n.resume.Channels) != 0 {
+		t.Fatal("restored a session for a different endpoint")
 	}
 }

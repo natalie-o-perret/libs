@@ -57,3 +57,19 @@ func TestSQLiteReopen(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidSession(t *testing.T) {
+	store, err := history.NewSQLiteStore(":memory:", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	for _, bad := range []history.Session{
+		{Nick: "bad\r\nNICK x"}, {Channels: []string{"#x key"}}, {Channels: []string{"#x,#y"}},
+		{Channels: []string{"not-an-irc-channel"}}, {Channels: []string{"#x\x00"}},
+	} {
+		if store.SaveSession("net", "localhost", "one", bad) == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}

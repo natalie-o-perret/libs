@@ -32,6 +32,7 @@ import (
 	"github.com/natalie-o-perret/go-libs/protocols/irc/bouncer/history"
 	goclient "github.com/natalie-o-perret/go-libs/protocols/irc/client"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/client/sasl"
+	"github.com/natalie-o-perret/go-libs/protocols/irc/internal/transport"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -51,6 +52,7 @@ type NetworkConfig struct {
 	Name        string
 	Server      string
 	TLS         bool
+	TLSCAFile   string // Optional private trust bundle for upstream TLS.
 	Nick        string
 	User        string
 	RealName    string
@@ -107,13 +109,15 @@ type NetworkState struct {
 
 // Network manages one upstream IRC connection.
 type Network struct {
-	cfg     NetworkConfig
-	history history.Store
-	client  *goclient.Client
-	start   sync.Once
-	ready   chan struct{}
-	online  bool
-	state   *NetworkState
+	cfg         NetworkConfig
+	history     history.Store
+	client      *goclient.Client
+	upstreamTLS *tls.Config
+	resume      history.Session // Updated by the serial upstream reader, independent of live members.
+	start       sync.Once
+	ready       chan struct{}
+	online      bool
+	state       *NetworkState
 
 	delivery    sync.Mutex // serialises the initial replay with upstream events
 	mu          sync.RWMutex
@@ -162,18 +166,17 @@ func (n *Network) fanOut(msg *irc.Message) {
 func (n *Network) connect() { n.start.Do(n.startUpstream) }
 
 func (n *Network) startUpstream() {
-	var tlsCfg *tls.Config
-	if n.cfg.TLS {
-		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
+	nick := n.cfg.Nick
+	if n.resume.Nick != "" {
+		nick = n.resume.Nick
 	}
-
 	cfg := goclient.Config{
 		Addr:               n.cfg.Server,
-		Nick:               n.cfg.Nick,
+		Nick:               nick,
 		User:               n.cfg.User,
 		RealName:           n.cfg.RealName,
 		Password:           n.cfg.Password,
-		TLS:                tlsCfg,
+		TLS:                n.upstreamTLS,
 		AutoReconnect:      true,
 		ReconnectDelay:     15 * time.Second,
 		DisableDefaultCaps: true,
@@ -202,7 +205,7 @@ func (n *Network) startUpstream() {
 		}
 		// Restore channels joined interactively as well as configured auto-joins.
 		channels := slices.Clone(n.cfg.Channels)
-		for name := range n.state.Channels {
+		for _, name := range n.resume.Channels {
 			if !slices.ContainsFunc(channels, func(ch string) bool { return strings.EqualFold(name, ch) }) {
 				channels = append(channels, name)
 			}
@@ -243,12 +246,23 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 	case irc.CAP, irc.PING, irc.PONG, irc.AUTHENTICATE, "001", "002", "003", "004", "375", "376", "422":
 		return
 	}
-	// Update state
+	// Only persist self events acknowledged by the upstream. A request to
+	// JOIN does not grant access to either the channel or its history.
+	changed := false
 	switch msg.Command {
 	case irc.JOIN:
 		if len(msg.Params) > 0 && msg.Prefix != nil {
 			ch := strings.ToLower(msg.Params[0])
 			n.mu.Lock()
+			if strings.EqualFold(msg.Prefix.Nick, n.state.Nick) {
+				if !slices.Contains(n.resume.Channels, ch) {
+					n.resume.Channels = append(n.resume.Channels, ch)
+					changed = true
+				}
+			} else if n.state.Channels[ch] == nil {
+				n.mu.Unlock()
+				return
+			}
 			if _, ok := n.state.Channels[ch]; !ok {
 				n.state.Channels[ch] = &ChannelState{Members: make(map[string]string)}
 			}
@@ -265,6 +279,10 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 			n.mu.Lock()
 			if strings.EqualFold(nick, n.state.Nick) {
 				delete(n.state.Channels, channel)
+				if i := slices.Index(n.resume.Channels, channel); i >= 0 {
+					n.resume.Channels = slices.Delete(n.resume.Channels, i, i+1)
+					changed = true
+				}
 			} else if cs := n.state.Channels[channel]; cs != nil {
 				delete(cs.Members, nick)
 			}
@@ -313,10 +331,18 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 					cs.Members[newNick] = prefix
 				}
 			}
-			if n.state.Nick == msg.Prefix.Nick {
+			if strings.EqualFold(n.state.Nick, msg.Prefix.Nick) {
 				n.state.Nick = newNick
+				n.resume.Nick = newNick
+				changed = true
 			}
 			n.mu.Unlock()
+		}
+	}
+
+	if store, ok := n.history.(*history.SQLiteStore); ok && changed {
+		if err := store.SaveSession(n.cfg.Name, n.cfg.Server, n.cfg.Nick, n.resume); err != nil {
+			slog.Error("save bouncer session", "network", n.cfg.Name, "err", err)
 		}
 	}
 
@@ -495,6 +521,7 @@ func (ds *DownstreamSession) run() {
 		_ = ds.conn.Close()
 	}()
 
+	_ = ds.conn.SetReadDeadline(time.Now().Add(45 * time.Second))
 	scanner := bufio.NewScanner(ds.conn)
 	scanner.Buffer(make([]byte, 16384), 16384)
 
@@ -612,6 +639,7 @@ func (ds *DownstreamSession) run() {
 		return
 	}
 
+	_ = ds.conn.SetReadDeadline(time.Time{})
 	// Proxy loop: forward downstream messages to upstream
 
 	for scanner.Scan() {
@@ -1021,7 +1049,20 @@ func New(cfg Config) *Bouncer {
 
 	for _, ncfg := range cfg.Networks {
 		n := newNetwork(ncfg, hist)
+		tlsCfg, err := transport.ClientTLS(ncfg.TLS, ncfg.TLSCAFile)
+		if err != nil {
+			_ = hist.Close()
+			b.initErr = fmt.Errorf("upstream %s: %w", ncfg.Name, err)
+			return b
+		}
+		n.upstreamTLS = tlsCfg
 		if store, ok := hist.(*history.SQLiteStore); ok {
+			n.resume, err = store.LoadSession(ncfg.Name, ncfg.Server, ncfg.Nick)
+			if err != nil {
+				b.initErr = fmt.Errorf("restore network %s: %w", ncfg.Name, err)
+				_ = store.Close()
+				return b
+			}
 			targets, err := store.PrivateTargets(ncfg.Name)
 			if err != nil {
 				b.initErr = err
@@ -1050,25 +1091,17 @@ func (b *Bouncer) ListenAndServe() error {
 	if b.cfg.TLSListen != "" && b.cfg.TLSConfig == nil {
 		return fmt.Errorf("TLS listener requires TLS configuration")
 	}
-	errCh := make(chan error, 2)
-
-	ln, err := net.Listen("tcp", b.cfg.Listen)
+	listeners, err := transport.Listen(b.cfg.Listen, b.cfg.TLSListen, b.cfg.TLSConfig)
 	if err != nil {
-		return fmt.Errorf("bouncer: listen %s: %w", b.cfg.Listen, err)
+		return err
 	}
-	b.log.Info("bouncer listening", "addr", b.cfg.Listen)
-	go func() { errCh <- b.acceptLoop(ln) }()
+	errCh := make(chan error, len(listeners))
+	for _, ln := range listeners {
+		defer func() { _ = ln.Close() }()
 
-	if b.cfg.TLSListen != "" && b.cfg.TLSConfig != nil {
-		tlsLn, err := tls.Listen("tcp", b.cfg.TLSListen, b.cfg.TLSConfig)
-		if err != nil {
-			_ = ln.Close()
-			return fmt.Errorf("bouncer: tls listen %s: %w", b.cfg.TLSListen, err)
-		}
-		b.log.Info("bouncer TLS listening", "addr", b.cfg.TLSListen)
-		go func() { errCh <- b.acceptLoop(tlsLn) }()
+		b.log.Info("listening", "addr", ln.Addr(), "tls", ln.Secure)
+		go func() { errCh <- b.acceptLoop(ln.Listener) }()
 	}
-
 	return <-errCh
 }
 
@@ -1094,7 +1127,7 @@ func (b *Bouncer) authenticate(username, password string) bool {
 			return false
 		}
 		if strings.HasPrefix(u.Password, "$2") {
-			return bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password)) == nil
+			return len(password) <= 72 && bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password)) == nil
 		}
 		return subtle.ConstantTimeCompare([]byte(u.Password), []byte(password)) == 1
 	}

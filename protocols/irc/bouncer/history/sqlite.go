@@ -32,6 +32,9 @@ func NewSQLiteStore(dsn string, limit int) (*SQLiteStore, error) {
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS irc_history (
  id INTEGER PRIMARY KEY, network TEXT NOT NULL, target TEXT NOT NULL,
  received INTEGER NOT NULL, line TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS irc_session (
+ network TEXT PRIMARY KEY, server TEXT NOT NULL, initial_nick TEXT NOT NULL,
+ nick TEXT NOT NULL, channels TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS irc_target ON irc_history(network,target,id);`)
 	if err != nil {
 		_ = db.Close()
