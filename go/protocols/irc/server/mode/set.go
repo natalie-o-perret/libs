@@ -120,7 +120,7 @@ func (s *Set) Apply(changes []irc.ModeChange, v ModeValidator) []irc.ModeChange 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var applied []irc.ModeChange
+	applied := make([]irc.ModeChange, 0, min(len(changes), 16))
 	for _, mc := range changes {
 		typ := v.Type(mc.Mode)
 		switch typ {
@@ -181,6 +181,9 @@ func (s *Set) Apply(changes []irc.ModeChange, v ModeValidator) []irc.ModeChange 
 				}
 			}
 		}
+	}
+	if len(applied) == 0 {
+		return nil
 	}
 	return applied
 }

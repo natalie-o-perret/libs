@@ -49,3 +49,11 @@ test "screen source mode sequences" {
     assert tui.mouse.ENABLE == "\u{1b}[?1003h\u{1b}[?1006h"
     assert tui.mouse.DISABLE == "\u{1b}[?1003l\u{1b}[?1006l"
 }
+
+test "plain frame agrees with default spans at clipping boundaries" {
+    let size = Size { width: 3, height: 1 }
+    for text in ["", "abcé", "abé", "┌x┐", "a\u{1b}b", "ab\u{7f}"] {
+        let spans: Vec<Vec<tui.style.Span>> = [[tui.style.span(text, tui.style.Config {})]]
+        assert frame(size, [text.clone()], .Hidden)? == styled_frame(size, spans, .Hidden)?
+    }
+}

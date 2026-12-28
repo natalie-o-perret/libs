@@ -15,6 +15,16 @@
   (is (= "spam" (b/text (b/decode "4:spam"))))
   (is (= 42 (b/lookup (b/decode "d3:fooi42ee") "foo"))))
 
+(deftest binary-keys-and-decimal-boundaries-preserve-wire-offsets
+  (let [key (byte-array (map unchecked-byte (range 256)))
+        encoded (b/encode {(b/key key) [Long/MIN_VALUE (byte-array 1000)]})
+        {:keys [value spans]} (b/decode-document encoded)
+        [start end] (get spans (b/key key))]
+    (is (= (vec (range 256)) (b/key key)))
+    (is (= [261 (dec (alength encoded))] [start end]))
+    (is (= Long/MIN_VALUE (first (b/lookup value key))))
+    (is (= 1000 (alength ^bytes (second (b/lookup value key)))))))
+
 (deftest rejects-malformed-input
   (doseq [encoded ["" "x" "e" "ie" "i-0e" "i01e" "i-01e" "i+1e" "i 1e" "i1.0e" "ixe"
                    "i9223372036854775808e" "i-9223372036854775809e" "i1" "5:ab" "01:a" "-1:"

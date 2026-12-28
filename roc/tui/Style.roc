@@ -25,11 +25,11 @@ Style :: [].{
 			{ left: width, out: "" },
 			|state, item| {
 				if (state.left == 0) state else {
-					cells = Text.cells(item.text).take_first(state.left)
-					text = Str.join_with(cells, "")
+					visible = Text.clip(item.text, state.left)
+					text = visible.text
 					styled = item.style.fg != Default or item.style.bg != Default or item.style.bold or item.style.underline
-					part = if (styled and !cells.is_empty()) "${sgr(item.style)}${text}\u(001b)[0m" else text
-					{ left: state.left - cells.len(), out: state.out.concat(part) }
+					part = if (styled and visible.width > 0) "${sgr(item.style)}${text}\u(001b)[0m" else text
+					{ left: state.left - visible.width, out: state.out.concat(part) }
 				}
 			},
 		).out
@@ -47,10 +47,14 @@ color = |value, background| match value {
 	Default => if (background) "49" else "39"
 	Indexed(index) => "${if (background) "48" else "38"};5;${index.to_str()}"
 	Rgb(red, green, blue) => "${if (background) "48" else "38"};2;${red.to_str()};${green.to_str()};${blue.to_str()}"
-	_ => {
-		index = [Black, Red, Green, Yellow, Blue, Magenta, Cyan, White].find_first_index(|named| named == value).ok_or(0)
-		((if (background) 40 else 30) + index).to_str()
-	}
+	Black => if (background) "40" else "30"
+	Red => if (background) "41" else "31"
+	Green => if (background) "42" else "32"
+	Yellow => if (background) "43" else "33"
+	Blue => if (background) "44" else "34"
+	Magenta => if (background) "45" else "35"
+	Cyan => if (background) "46" else "36"
+	White => if (background) "47" else "37"
 }
 
 expect Style.line([Style.span("abcdef", {})], 3) == "abc"

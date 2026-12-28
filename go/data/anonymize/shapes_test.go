@@ -3,9 +3,20 @@ package anonymize
 import (
 	"bytes"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+var hexPattern = regexp.MustCompile(`(?i)^[0-9a-f]{16,}$`)
+
+func TestHexIdentifier(t *testing.T) {
+	for _, id := range []string{"", "0123456789abcde", "ABCDEF0123456789", "abcdeF01234567890", "0000000000000000G", "f0123456789abcdeé", "abcdef0123456789\n"} {
+		if hexIdentifier(id) != hexPattern.MatchString(id) {
+			t.Errorf("hex classification changed for %q", id)
+		}
+	}
+}
 
 func TestIdentifiersPreservesTypesAndShapes(t *testing.T) {
 	const uppercaseUUID = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
@@ -60,5 +71,17 @@ func TestIdentifiersPublicAPI(t *testing.T) {
 	got := result.(map[string]any)["id"].(string)
 	if got == original || !uuidPattern.MatchString(got) {
 		t.Fatalf("anonymized id = %q", got)
+	}
+}
+
+func TestIdentifiersHexMixedCaseAndShortRead(t *testing.T) {
+	const id = "AbCdEf0123456789a"
+	source := bytes.Repeat([]byte{0xfa}, len(id))
+	got, err := identifiers(id, bytes.NewReader(source))
+	if err != nil || got != "AaAaAaaaaaaaaaaaa" {
+		t.Fatalf("hex replacement = %v, %v", got, err)
+	}
+	if _, err := identifiers(id, bytes.NewReader(source[:len(source)-1])); err == nil {
+		t.Fatal("expected an error on truncated randomness")
 	}
 }

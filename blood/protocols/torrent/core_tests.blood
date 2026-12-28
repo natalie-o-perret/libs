@@ -140,3 +140,13 @@ test "torrent piece tracks requests retries duplicate and out of order blocks" {
     bad.store(0, [0u8])?
     assert (try bad.verify()).is_err()
 }
+
+test "torrent counts every byte value and a partial last byte" {
+    assert torrent.bitfield.read([], 0)?.count() == 0
+    for i in 0..256 {
+        let field = torrent.bitfield.read([i.to_u8(), 224u8], 11)?
+        let expected = 0u64
+        for bit in 0..11 { if field.contains(bit) { expected += 1 } }
+        assert field.count() == expected
+    }
+}

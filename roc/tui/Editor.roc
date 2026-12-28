@@ -9,6 +9,21 @@ Editor :: [].{
 	## Cursor counts Unicode scalars, not bytes or grapheme clusters. Limit is 4096 scalars.
 	update : State, Keys.Key -> State
 	update = |state, key| {
+		# ASCII cursor offsets are also byte offsets. Pasting plain text can
+		# therefore skip building three lists of single-scalar strings.
+		match key {
+			Text(text) => {
+				old = state.text.to_utf8()
+				raw = text.to_utf8()
+				if old.all(|b| b < 128) and raw.all(|b| b < 128) {
+					at = state.cursor.min(old.len())
+					insert = raw.keep_if(|b| b >= 32 and b < 127).take_first(if (old.len() < 4096) 4096 - old.len() else 0)
+					joined = old.take_first(at).concat(insert).concat(old.drop_first(at))
+					return { text: Str.from_utf8_lossy(joined), cursor: at + insert.len() }
+				}
+			}
+			_ => {}
+		}
 		chars = Text.chars(state.text)
 		cursor = state.cursor.min(chars.len())
 		before = chars.take_first(cursor)
@@ -69,3 +84,5 @@ expect Editor.click({ text: "abcdef", cursor: 6 }, 4, 0).cursor == 3
 expect Editor.click({ text: "aé🙂", cursor: 3 }, 10, 1).cursor == 1
 expect Editor.click({ text: "a", cursor: 1 }, 0, U64.highest).cursor == 1
 expect Editor.view({ text: "┌──┐", cursor: 4 }, 3) == { text: "─┐", cursor: 2 }
+expect Editor.update({ text: "ad", cursor: 1 }, Text("b\r\u(007f)c")) == { text: "abcd", cursor: 3 }
+expect Editor.update({ text: "éx", cursor: 1 }, Text("z")) == { text: "ézx", cursor: 2 }

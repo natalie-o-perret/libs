@@ -10,9 +10,11 @@
 (defn invalid! [reason] (throw (ex-info reason {:type ::invalid-message})))
 (defn upper-case [s] (.toUpperCase ^String s Locale/ROOT))
 (defn lower-case [s] (.toLowerCase ^String s Locale/ROOT))
-(defn casefold [s]
-  (str/escape s (merge (zipmap "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "abcdefghijklmnopqrstuvwxyz")
-                       {\[ \{ \] \} \\ \| \^ \~})))
+(def ^:private case-mapping
+  (merge (zipmap "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "abcdefghijklmnopqrstuvwxyz")
+         {\[ \{ \] \} \\ \| \^ \~}))
+
+(defn casefold [s] (str/escape s case-mapping))
 
 (defn valid-nick? [s]
   (boolean (and (string? s) (re-matches #"[A-Za-z\[\]\\`_^{|}][A-Za-z0-9\[\]\\`_^{|}-]{0,29}" s))))

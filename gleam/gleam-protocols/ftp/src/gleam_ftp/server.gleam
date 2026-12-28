@@ -196,11 +196,15 @@ pub fn get(session: Session, path: String) -> Result(BitArray, String) {
 }
 
 fn parent(path: String) -> String {
-  let parts =
-    string.split(path, "/") |> list.reverse |> list.drop(1) |> list.reverse
-  case string.join(parts, "/") {
-    "" -> "/"
-    other -> other
+  case string.split(path, "/") {
+    ["", _] -> "/"
+    parts -> {
+      let parent = parts |> list.reverse |> list.drop(1) |> list.reverse
+      case string.join(parent, "/") {
+        "" -> "/"
+        other -> other
+      }
+    }
   }
 }
 

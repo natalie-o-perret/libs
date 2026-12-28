@@ -78,8 +78,23 @@ pub fn parse(raw: String) -> Result(Message, String) {
   }
 }
 
+// Wire separators are single ASCII bytes. They remain separators even
+// when the next character is a Unicode combining mark.
+@external(erlang, "binary", "split")
+fn split_byte(text: String, separator: String) -> List(String)
+
+fn split_once(
+  text: String,
+  separator: String,
+) -> Result(#(String, String), Nil) {
+  case split_byte(text, separator) {
+    [first, rest] -> Ok(#(first, rest))
+    _ -> Error(Nil)
+  }
+}
+
 fn split_required(text: String) -> Result(#(String, String), String) {
-  case string.split_once(text, " ") {
+  case split_once(text, " ") {
     Ok(#("", _)) -> Error("empty token")
     Ok(#(a, b)) -> Ok(#(a, trim_spaces(b)))
     Error(_) -> Error("missing separator")
@@ -87,7 +102,7 @@ fn split_required(text: String) -> Result(#(String, String), String) {
 }
 
 fn token(text: String) -> #(String, String) {
-  case string.split_once(text, " ") {
+  case split_once(text, " ") {
     Ok(#(a, b)) -> #(a, trim_spaces(b))
     Error(_) -> #(text, "")
   }
@@ -105,32 +120,46 @@ fn parameters(text: String) -> List(String) {
 }
 
 fn forbidden(text: String) -> Bool {
-  string.contains(text, "\r")
-  || string.contains(text, "\n")
-  || string.contains(text, "\u{0}")
+  forbidden_byte(bit_array.from_string(text))
+}
+
+fn forbidden_byte(bytes: BitArray) -> Bool {
+  case bytes {
+    <<c, _:bits>> if c == 0 || c == 10 || c == 13 -> True
+    <<_, rest:bits>> -> forbidden_byte(rest)
+    _ -> False
+  }
 }
 
 fn valid_command(command: String) -> Result(Nil, String) {
-  let chars = string.to_graphemes(command)
-  let letters =
-    list.all(chars, fn(c) {
-      string.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", c)
-    })
-  let numeric =
-    list.length(chars) == 3
-    && list.all(chars, fn(c) { string.contains("0123456789", c) })
-  case command != "" && { letters || numeric } {
+  let valid = case bit_array.from_string(command) {
+    <<>> -> False
+    <<a, b, c>>
+      if a >= 48 && a <= 57 && b >= 48 && b <= 57 && c >= 48 && c <= 57
+    -> True
+    bytes -> ascii_letters(bytes)
+  }
+  case valid {
     True -> Ok(Nil)
     False -> Error("invalid IRC command")
   }
 }
 
+fn ascii_letters(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> True
+    <<c, rest:bits>> if { c >= 65 && c <= 90 } || { c >= 97 && c <= 122 } ->
+      ascii_letters(rest)
+    _ -> False
+  }
+}
+
 fn parse_prefix(text: String) -> Prefix {
-  let host = case string.split_once(text, "@") {
+  let host = case split_once(text, "@") {
     Ok(pair) -> pair
     Error(_) -> #(text, "")
   }
-  let user = case string.split_once(host.0, "!") {
+  let user = case split_once(host.0, "!") {
     Ok(pair) -> pair
     Error(_) -> #(host.0, "")
   }
@@ -154,7 +183,7 @@ fn prefix_string(prefix: Prefix) -> String {
 }
 
 fn parse_tag(text: String) -> Result(#(String, String), String) {
-  let pair = case string.split_once(text, "=") {
+  let pair = case split_once(text, "=") {
     Ok(pair) -> pair
     Error(_) -> #(text, "")
   }
@@ -248,12 +277,20 @@ fn format_params(params: List(String)) -> String {
 }
 
 pub fn casefold(text: String) -> String {
-  text
-  |> string.lowercase
-  |> string.replace("[", "{")
-  |> string.replace("]", "}")
-  |> string.replace("\\", "|")
-  |> string.replace("^", "~")
+  let lower = string.lowercase(text) |> bit_array.from_string
+  // Only ASCII bytes change, so the result remains valid UTF-8.
+  let assert Ok(folded) = fold_specials(lower, <<>>) |> bit_array.to_string
+  folded
+}
+
+// RFC 1459 equates [ \\ ] ^ (91..94) with { | } ~ (123..126).
+fn fold_specials(bytes: BitArray, out: BitArray) -> BitArray {
+  case bytes {
+    <<c, rest:bits>> if c >= 91 && c <= 94 ->
+      fold_specials(rest, <<out:bits, { c + 32 }>>)
+    <<c, rest:bits>> -> fold_specials(rest, <<out:bits, c>>)
+    _ -> out
+  }
 }
 
 pub fn ctcp(command: String, argument: String) -> Result(String, String) {

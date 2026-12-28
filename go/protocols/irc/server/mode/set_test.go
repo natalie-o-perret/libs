@@ -66,3 +66,16 @@ func TestFormatModeChanges(t *testing.T) {
 		t.Errorf("expected 2 args, got %d: %v", len(args), args)
 	}
 }
+
+func TestManyModesAndNoChanges(t *testing.T) {
+	s := mode.New()
+	validator := mode.ChannelValidator{}
+	const flags = "imnsptrzcCSGNu fjQKLP"
+	changes := irc.ParseModeString("+"+flags, nil)
+	if got := s.Apply(changes, validator); len(got) != len(flags)-1 {
+		t.Fatalf("applied %v", got)
+	}
+	if s.Apply(changes, validator) != nil || irc.ParseModeString("+-", nil) != nil {
+		t.Fatal("expected nil changes")
+	}
+}

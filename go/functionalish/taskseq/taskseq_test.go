@@ -262,3 +262,20 @@ func TestToSliceReturnsValuesBeforeSourceError(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestToSliceCancellationBeforeYield(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cause, cleanup := errors.New("stopped"), errors.New("cleanup")
+	source := taskseq.TaskSeq[int](func(_ context.Context, yield func(int) bool) error {
+		yield(1)
+		cancel(cause)
+		if yield(2) {
+			t.Fatal("accepted a value after cancellation")
+		}
+		return cleanup
+	})
+	got, err := source.ToSlice(ctx)
+	if !slices.Equal(got, []int{1}) || !errors.Is(err, cause) || !errors.Is(err, cleanup) {
+		t.Fatalf("values %v, error %v", got, err)
+	}
+}

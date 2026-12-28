@@ -4,8 +4,13 @@ normal(ok) -> {ok, nil};
 normal({error, Why}) -> {error, unicode:characters_to_binary(io_lib:format("~p", [Why]))};
 normal(Other) -> Other.
 options(Line) ->
-    Packet = case Line of true -> line; false -> raw end,
-    [binary, {active, false}, {packet, Packet}, {packet_size, 512}, {send_timeout, 5000}, {send_timeout_close, true}].
+    %% The 512-byte limit applies to control lines. On raw sockets the
+    %% same option rejects larger data chunks before read_all checks its budget.
+    Framing = case Line of
+        true -> [{packet, line}, {packet_size, 512}];
+        false -> [{packet, raw}]
+    end,
+    [binary, {active, false}, {send_timeout, 5000}, {send_timeout_close, true} | Framing].
 connect(Host, Port, Line) when Port > 0, Port =< 65535 ->
     case gen_tcp:connect(binary_to_list(Host), Port, options(Line), 5000) of
         {ok, S} -> {ok, {tcp, S}};

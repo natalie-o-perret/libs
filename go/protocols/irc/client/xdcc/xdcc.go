@@ -46,6 +46,21 @@ var (
 func ParseListNotice(line string) *Pack {
 	line = strings.TrimSpace(line)
 
+	// Most bots use a space-delimited notice. Preserve the more tolerant
+	// parser below for prefixed notices and other whitespace.
+	if strings.HasPrefix(line, "#") && !strings.ContainsAny(line, "\t\r\n\f") {
+		number, rest, _ := strings.Cut(line[1:], " ")
+		gets, rest, ok := strings.Cut(strings.TrimLeft(rest, " "), "x ")
+		if ok && len(number) > 0 && len(gets) > 0 && number[0] >= '0' && number[0] <= '9' && gets[0] >= '0' && gets[0] <= '9' {
+			num, nerr := strconv.Atoi(number)
+			count, cerr := strconv.Atoi(gets)
+			size, rest, bracket := strings.Cut(strings.TrimLeft(rest, " "), "]")
+			if nerr == nil && cerr == nil && bracket && len(size) > 1 && size[0] == '[' && strings.HasPrefix(rest, " ") {
+				return &Pack{Number: num, Gets: count, Size: parseSize(size[1:]), Filename: strings.TrimSpace(rest)}
+			}
+		}
+	}
+
 	if m := reIroffer.FindStringSubmatch(line); m != nil {
 		num, _ := strconv.Atoi(m[1])
 		gets, _ := strconv.Atoi(m[2])

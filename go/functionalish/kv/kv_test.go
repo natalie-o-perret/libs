@@ -89,3 +89,13 @@ func TestContainsKey(t *testing.T) {
 		t.Fatal("expected false")
 	}
 }
+
+func TestToMapWithCapacity(t *testing.T) {
+	pairs := kv.Seq2[string, int](func(yield func(string, int) bool) { yield("a", 1); yield("b", 2); yield("a", 3) })
+	for _, hint := range []int{0, 1, 10} {
+		m := pairs.ToMapWithCapacity(hint)
+		if len(m) != 2 || m["a"] != 3 || m["b"] != 2 {
+			t.Fatalf("hint %d: %v", hint, m)
+		}
+	}
+}

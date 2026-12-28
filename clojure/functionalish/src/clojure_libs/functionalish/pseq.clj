@@ -14,23 +14,29 @@
     (if (and n (pos? n)) n (.availableProcessors (Runtime/getRuntime)))))
 
 (defn- checked [token f]
-  (fn [& args]
-    (task/check-cancelled! token)
-    (let [value (apply f args)]
+  (if-not token
+    f
+    (fn [& args]
       (task/check-cancelled! token)
-      value)))
+      (let [value (apply f args)]
+        (task/check-cancelled! token)
+        value))))
 
 (defn- run-chunks [f items opts]
   (let [token (:cancel-token opts)
         workers (worker-count opts)
         _ (task/check-cancelled! token)
-        items (clojure.core/reduce (fn [out item]
-                                     (task/check-cancelled! token)
-                                     (conj out item)) [] items)
+        items (if token
+                (clojure.core/reduce (fn [out item]
+                                       (task/check-cancelled! token)
+                                       (conj out item)) [] items)
+                (vec items))
         chunks (seq-extra/split-into workers items)
         _ (task/check-cancelled! token)]
     (if (empty? chunks) []
-        (let [pool (Executors/newFixedThreadPool (count chunks))
+        ;; split-into already limits concurrency to one task per worker.
+        ;; Avoid creating a fresh platform thread per chunk on every call.
+        (let [pool (Executors/newVirtualThreadPerTaskExecutor)
               completion (ExecutorCompletionService. pool)
               jobs (mapv (fn [i chunk]
                            (.submit completion

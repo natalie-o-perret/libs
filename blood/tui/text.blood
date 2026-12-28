@@ -21,6 +21,26 @@ pub fn cells(text: str) -> Vec<str> {
     out
 }
 
+/// Clip visible ASCII without allocating a cell per character. Preserve
+/// the same replacement and border rules for control or non-ASCII input.
+pub fn clip(text: str, width: u64) -> str {
+    let n = std.num.min(width, text.len())
+    for i in 0..n {
+        let byte = text.byte(i)
+        if byte < 32 || byte > 126 {
+            let out = ""
+            let used = 0u64
+            for cell in cells(text) {
+                if used == width { break }
+                out.push(cell)
+                used += 1
+            }
+            return out
+        }
+    }
+    text[0..n].clone()
+}
+
 pub fn offset(text: str, scalar: u64) -> u64 {
     let at = 0u64
     let n = 0u64

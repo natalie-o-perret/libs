@@ -64,16 +64,17 @@ alphabet = Str.to_utf8("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 
 ## The top `count` characters of a 24-bit group.
 push_symbols : List(U8), U32, U64 -> List(U8)
-push_symbols = |out, group, count| [18, 12, 6, 0].take_first(count).fold(
-	out,
-	|acc, shift| acc.append(
-		alphabet.get(
-			group.shr_zf_wrap(shift)
-				.bitwise_and(63)
-				.to_u64(),
-		).ok_or('='),
-	),
-)
+push_symbols = |out, group, count| {
+	pair = out.append(symbol(group.shr_zf_wrap(18))).append(symbol(group.shr_zf_wrap(12)))
+	if count == 2 {
+		return pair
+	}
+	triple = pair.append(symbol(group.shr_zf_wrap(6)))
+	if (count == 3) triple else triple.append(symbol(group))
+}
+
+symbol : U32 -> U8
+symbol = |value| alphabet.get(value.bitwise_and(63).to_u64()).ok_or('=')
 
 ## The low `count` bytes of a group, high byte first.
 push_bytes : List(U8), U32, U64 -> List(U8)
@@ -93,3 +94,4 @@ expect ["", "f", "fo", "foo", "foob", "fooba", "foobar"].map(|text| Base64.encod
 expect ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYmFy"].map(Base64.decode) == ["", "f", "fo", "foo", "foobar"].map(|text| Ok(Str.to_utf8(text)))
 expect Base64.decode(Base64.encode([0, 0xFF, 0x10, 0x80, 0x7F])) == Ok([0, 0xFF, 0x10, 0x80, 0x7F])
 expect [Base64.decode("Zg="), Base64.decode("Zg==Zg=="), Base64.decode("Zm9v!A==")] == [Err(InvalidBase64(0)), Err(InvalidBase64(0)), Err(InvalidBase64(4))]
+expect [254, 255, 256].all(|n| Base64.decode(Base64.encode(List.repeat(255, n))) == Ok(List.repeat(255, n)))

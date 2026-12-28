@@ -4,6 +4,16 @@
          random_index/1, random_like/2, identifier_name/1, identifier_shape/1,
          xml_decode/1, xml_qname/1, xml_pi_target/1, xml_text/1]).
 
+-on_load(init/0).
+
+%% The same Unicode expression is used for every field in a traversal.
+%% Compile once per code load. No input data is retained.
+init() ->
+    {ok, Pattern} = re:compile(
+        <<"^(?i:id|ids|uuid|uuids|identifier|identifiers)$|[^\\p{L}\\p{N}](?i:id|ids|uuid|uuids|identifier|identifiers)$|[A-Z](?i:d|ds|uid|uids|dentifier|dentifiers)$">>,
+        [unicode]),
+    persistent_term:put({?MODULE, identifier_pattern}, Pattern).
+
 json_decode(Input) ->
     try
         Tokens = json_tokens(Input, []),
@@ -185,8 +195,8 @@ random_char(C) ->
     end.
 
 identifier_name(Name) ->
-    re:run(Name, <<"^(?i:id|ids|uuid|uuids|identifier|identifiers)$|[^\\p{L}\\p{N}](?i:id|ids|uuid|uuids|identifier|identifiers)$|[A-Z](?i:d|ds|uid|uids|dentifier|dentifiers)$">>,
-        [unicode, {capture, none}]) =:= match.
+    re:run(Name, persistent_term:get({?MODULE, identifier_pattern}),
+        [{capture, none}]) =:= match.
 
 identifier_shape(Value) ->
     case re:run(Value, <<"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$">>, [{capture, none}]) of

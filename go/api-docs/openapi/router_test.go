@@ -639,3 +639,24 @@ func TestRouter_OpenAPIIsConcurrentSafe(_ *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestGETWithInputMultipleQueryFields(t *testing.T) {
+	type input struct {
+		Status string `query:"status"`
+		Skip   int    `query:"skip" required:"true"`
+		Owner  string `query:"owner"`
+	}
+	router := newRouter()
+	openapi.GETWithInput(router, "/tasks", func(_ *http.Request, v *input) (*input, error) { return v, nil })
+	for path, want := range map[string]input{
+		"/tasks?skip=2&status=open&status=closed&owner=A%2BB": {Status: "open", Skip: 2, Owner: "A+B"},
+		"/tasks?skip=4": {Skip: 4},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		var got input
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got != want {
+			t.Errorf("%s returned %+v (%v), want %+v", path, got, err, want)
+		}
+	}
+}

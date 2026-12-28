@@ -93,6 +93,14 @@ pub fn shared_and_empty_values_test() {
   gleam_data.transform(empty, fn(_, v) { Ok(v) }) |> should.equal(Ok(empty))
 }
 
+pub fn compact_preserves_original_tokens_test() {
+  let quoted = "\"café  🙂 \\\" hello \\\\ \\t \\u0041\""
+  let source = "{\r\n \"z\" : " <> quoted <> " ,\t\"z\" : -1.20E+003 }"
+  json.compact(source)
+  |> should.equal(Ok("{\"z\":" <> quoted <> ",\"z\":-1.20E+003}"))
+  json.compact("[1, ]") |> should.be_error
+}
+
 pub fn json_format_preserves_numbers_test() {
   let source = "{\"z\":\"<>&\",\"n\":9007199254740993,\"fraction\":1.2300e+45}"
   let expected =
@@ -213,12 +221,15 @@ pub fn identifier_names_test() {
       "request.id",
       "instanceId",
       "resourceUUID",
+      "café_ID",
+      "fooIdentifiers",
     ],
     fn(name) { anonymize.identifier_name(name) |> should.be_true },
   )
-  list.each(["valid", "grid", "openid", "identity", "name"], fn(name) {
-    anonymize.identifier_name(name) |> should.be_false
-  })
+  list.each(
+    ["valid", "grid", "openid", "identity", "name", "caféid", "3id"],
+    fn(name) { anonymize.identifier_name(name) |> should.be_false },
+  )
 }
 
 pub fn anonymization_consistency_and_shape_test() {
@@ -334,12 +345,23 @@ pub fn barcode_ean_roundtrip_and_vectors_test() {
   |> should.equal(
     "1010001101000110100011010001101010101110010111001011100101110010101",
   )
-  list.each(["12345671", "123", "123456x", ""], fn(s) {
+  list.each(["12345671", "123", "123456x", "123456７", ""], fn(s) {
     barcode.encode(s, barcode.Ean8) |> should.be_error
   })
   barcode.decode_modules([], barcode.Ean13) |> should.be_error
   barcode.decode_modules(list.repeat(True, 95), barcode.Ean13)
   |> should.be_error
+}
+
+pub fn ean_right_modules_are_complements_test() {
+  list.each(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], fn(digit) {
+    let assert Ok(symbol) =
+      barcode.encode(string.repeat(digit, 7), barcode.Ean8)
+    let assert [row] = barcode.modules(symbol)
+    let left = row |> list.drop(3) |> list.take(7)
+    let right = row |> list.drop(36) |> list.take(7)
+    right |> should.equal(list.map(left, fn(bit) { !bit }))
+  })
 }
 
 pub fn barcode_other_encoders_test() {
@@ -362,6 +384,9 @@ pub fn barcode_other_encoders_test() {
   )
   let assert Ok(symbol) = barcode.encode("HELLO", barcode.QrCode)
   barcode.modules(symbol) |> list.length |> should.equal(21)
+  list.each(barcode.modules(symbol), fn(row) {
+    list.length(row) |> should.equal(21)
+  })
   let assert Ok(symbol) = barcode.encode("0", barcode.Code39)
   let assert [row] = barcode.modules(symbol)
   list.length(row) |> should.equal(47)

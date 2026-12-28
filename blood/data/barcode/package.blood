@@ -3,7 +3,7 @@ Package {
     version: "0.1.0"
     caps: []
     ffi: Ffi {
-        symbols: ["blood_barcode_encode", "blood_barcode_decode"]
+        symbols: ["blood_barcode_encode", "blood_barcode_decode", "blood_barcode_decode_into"]
         common: Link {
             c_sources: ["barcode.c"]
             libs: ["ZXing"]

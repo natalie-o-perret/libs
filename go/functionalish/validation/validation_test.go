@@ -409,3 +409,23 @@ func TestFormValidation(t *testing.T) {
 		t.Fatalf("got %+v", form)
 	}
 }
+
+func TestCollectErrors(t *testing.T) {
+	for _, start := range []int{0, 1} {
+		seen := 0
+		errs := validation.CollectErrors([]int{0, 1, 2, 3}, func(i int) validation.Validation[int, int] {
+			seen++
+			if i == start || i == 3 {
+				return validation.Failure[int](i)
+			}
+			return validation.Success[int](i)
+		})
+		if seen != 4 || len(errs) != 2 || errs[0] != start || errs[1] != 3 {
+			t.Fatalf("seen %d errors %v", seen, errs)
+		}
+	}
+	empty := validation.CollectErrors([]int{}, validation.Success[int, int])
+	if len(empty) != 0 {
+		t.Fatal("expected no errors")
+	}
+}

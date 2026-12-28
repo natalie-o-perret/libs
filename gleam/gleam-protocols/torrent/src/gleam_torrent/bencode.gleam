@@ -29,21 +29,17 @@ fn parse(data: BitArray, depth: Int) -> Result(#(Value, BitArray), String) {
     False ->
       case data {
         <<105, rest:bits>> -> {
-          use pair <- result.try(digits(rest, 101, <<>>, 21))
-          use text <- result.try(
-            bit_array.to_string(pair.0)
-            |> result.map_error(fn(_) { "invalid integer" }),
-          )
-          use number <- result.try(
-            int.parse(text) |> result.map_error(fn(_) { "invalid integer" }),
-          )
-          case
-            int.to_string(number) == text
-            && number >= -9_223_372_036_854_775_808
-            && number <= 9_223_372_036_854_775_807
-          {
-            True -> Ok(#(Integer(number), pair.1))
-            False -> Error("noncanonical or overflowing integer")
+          let #(negative, input) = case rest {
+            <<45, tail:bits>> -> #(True, tail)
+            _ -> #(False, rest)
+          }
+          use #(magnitude, tail) <- result.try(decimal(input, 101, 19))
+          case negative {
+            True if magnitude > 0 && magnitude <= 9_223_372_036_854_775_808 ->
+              Ok(#(Integer(0 - magnitude), tail))
+            False if magnitude <= 9_223_372_036_854_775_807 ->
+              Ok(#(Integer(magnitude), tail))
+            _ -> Error("noncanonical or overflowing integer")
           }
         }
         <<108, rest:bits>> -> items(rest, depth + 1, [])
@@ -57,34 +53,39 @@ fn parse(data: BitArray, depth: Int) -> Result(#(Value, BitArray), String) {
   }
 }
 
+// Read canonical ASCII decimals in place. A zero must be the only digit.
+fn decimal(
+  data: BitArray,
+  end: Int,
+  limit: Int,
+) -> Result(#(Int, BitArray), String) {
+  case data {
+    <<48, n, rest:bits>> if n == end -> Ok(#(0, rest))
+    <<n, rest:bits>> if n >= 49 && n <= 57 ->
+      digits(rest, end, n - 48, limit - 1)
+    _ -> Error("invalid or noncanonical number")
+  }
+}
+
 fn digits(
   data: BitArray,
   end: Int,
-  acc: BitArray,
+  acc: Int,
   left: Int,
-) -> Result(#(BitArray, BitArray), String) {
+) -> Result(#(Int, BitArray), String) {
   case data {
     <<n, rest:bits>> if n == end -> Ok(#(acc, rest))
-    <<n, rest:bits>> if left > 0 -> digits(rest, end, <<acc:bits, n>>, left - 1)
+    <<n, rest:bits>> if left > 0 && n >= 48 && n <= 57 ->
+      digits(rest, end, acc * 10 + n - 48, left - 1)
     _ -> Error("unterminated or oversized number")
   }
 }
 
 fn read_bytes(data: BitArray) -> Result(#(BitArray, BitArray), String) {
-  use pair <- result.try(digits(data, 58, <<>>, 8))
-  use text <- result.try(
-    bit_array.to_string(pair.0) |> result.map_error(fn(_) { "invalid length" }),
-  )
-  use size <- result.try(
-    int.parse(text) |> result.map_error(fn(_) { "invalid length" }),
-  )
-  case size >= 0 && int.to_string(size) == text {
-    True ->
-      case pair.1 {
-        <<value:bytes-size(size), rest:bits>> -> Ok(#(value, rest))
-        _ -> Error("truncated string")
-      }
-    False -> Error("noncanonical length")
+  use #(size, tail) <- result.try(decimal(data, 58, 8))
+  case tail {
+    <<value:bytes-size(size), rest:bits>> -> Ok(#(value, rest))
+    _ -> Error("truncated string")
   }
 }
 

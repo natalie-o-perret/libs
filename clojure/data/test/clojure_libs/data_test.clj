@@ -2,6 +2,12 @@
   (:require [clojure.test :refer [deftest is]]
             [clojure-libs.data :as data]))
 
+(deftest string-key-order-and-mixed-type-ties
+  (is (= ["1" "10" "2" "A" "a" "é"]
+         (data/sorted-keys {"A" 0 "é" 0 "1" 0 "2" 0 "10" 0 "a" 0})))
+  (is (= [1 "1" :id ":id"] (data/sorted-keys {":id" 0 :id 0 "1" 0 1 0})))
+  (is (empty? (data/sorted-keys {}))))
+
 (deftest pre-order-and-stable-paths
   (let [value {"b" ["x" "y"] "a" {"d" 1 "c" 2}}
         calls (atom [])]

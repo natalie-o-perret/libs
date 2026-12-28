@@ -27,7 +27,11 @@
   [x]
   (if (and (vector? x) (every? #(and (integer? %) (<= 0 % 255)) x))
     x
-    (mapv #(bit-and 255 %) (bytes x))))
+    (let [data (bytes x)]
+      (loop [i 0 out (transient [])]
+        (if (= i (alength data))
+          (persistent! out)
+          (recur (inc i) (conj! out (bit-and 255 (aget data i)))))))))
 
 (defn lookup [dictionary name] (get dictionary (key name)))
 
@@ -64,17 +68,18 @@
                (bit-and 255 (aget data @position)))
              (take-byte [] (let [b (peek-byte)] (vswap! position inc) b))
              (decimal [terminator pattern]
-               (let [start @position]
-                 (loop []
-                   (when-not (= (peek-byte) terminator)
-                     (when (> (- @position start) 20) (fail "Bencode number too long"))
-                     (vswap! position inc)
-                     (recur)))
-                 (let [s (String. data start (- @position start) StandardCharsets/US_ASCII)]
-                   (vswap! position inc)
-                   (when-not (re-matches pattern s) (fail "Noncanonical bencode number"))
-                   (try (Long/parseLong s)
-                        (catch NumberFormatException _ (fail "Bencode number exceeds int64"))))))
+               (let [start (long @position)
+                     end (loop [i start]
+                           (cond
+                             (>= i size) (fail "Truncated bencode")
+                             (= (aget data i) terminator) i
+                             (> (- i start) 20) (fail "Bencode number too long")
+                             :else (recur (inc i))))
+                     s (String. data (int start) (int (- end start)) StandardCharsets/US_ASCII)]
+                 (vreset! position (inc end))
+                 (when-not (re-matches pattern s) (fail "Noncanonical bencode number"))
+                 (try (Long/parseLong s)
+                      (catch NumberFormatException _ (fail "Bencode number exceeds int64")))))
              (string-value []
                (let [n (decimal 58 #"0|[1-9][0-9]*")
                      start @position]
@@ -83,7 +88,7 @@
                  (Arrays/copyOfRange data (int start) (int @position))))
              (value [depth]
                (when (> depth max-depth) (fail "Bencode nesting exceeds 64 levels"))
-               (case (peek-byte)
+               (case (long (peek-byte))
                  105 (do (take-byte) (decimal 101 #"0|-?[1-9][0-9]*"))
                  108 (do (take-byte)
                          (loop [items []]

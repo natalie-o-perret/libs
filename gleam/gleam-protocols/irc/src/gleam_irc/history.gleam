@@ -51,12 +51,14 @@ pub fn select(
     True -> Ok(Nil)
     False -> Error("history query limit must be 1..1000")
   })
+  // Entries are newest first. One extra match tells us if Latest is complete.
+  // Reference-based queries still need the full channel history.
+  let needed = case query {
+    Latest -> limit + 1
+    _ -> history.limit
+  }
   let entries =
-    history.entries
-    |> list.reverse
-    |> list.filter(fn(e) {
-      gleam_irc.casefold(e.target) == gleam_irc.casefold(target)
-    })
+    channel_entries(history.entries, gleam_irc.casefold(target), needed, [])
   case query {
     Latest -> Ok(latest(entries, limit))
     Before(selector) -> {
@@ -104,6 +106,25 @@ pub fn select(
       use index <- result.try(resolve(entries, selector))
       Ok(latest(relative(entries, index, False), limit))
     }
+  }
+}
+
+fn channel_entries(
+  entries: List(Entry),
+  target: String,
+  needed: Int,
+  acc: List(Entry),
+) -> List(Entry) {
+  case entries {
+    [] -> acc
+    _ if needed == 0 -> acc
+    [entry, ..rest] ->
+      case
+        entry.target == target || gleam_irc.casefold(entry.target) == target
+      {
+        True -> channel_entries(rest, target, needed - 1, [entry, ..acc])
+        False -> channel_entries(rest, target, needed, acc)
+      }
   }
 }
 

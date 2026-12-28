@@ -6,7 +6,11 @@
 // defined in BEP 3.
 package bitfield
 
-import "fmt"
+import (
+	"encoding/binary"
+	"fmt"
+	"math/bits"
+)
 
 // Bitfield tracks which pieces a peer has.
 // The underlying []byte is in network order (MSB of byte 0 = piece 0).
@@ -36,10 +40,13 @@ func (b Bitfield) Set(i int) {
 // Count returns the number of pieces marked as received.
 func (b Bitfield) Count() int {
 	n := 0
+	// Population count is independent of the wire bit order.
+	for len(b) >= 8 {
+		n += bits.OnesCount64(binary.LittleEndian.Uint64(b))
+		b = b[8:]
+	}
 	for _, octet := range b {
-		for ; octet != 0; octet &= octet - 1 {
-			n++
-		}
+		n += bits.OnesCount8(octet)
 	}
 	return n
 }

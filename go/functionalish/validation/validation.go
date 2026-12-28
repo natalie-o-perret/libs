@@ -281,3 +281,15 @@ func mergeErrors[E any](slices ...[]E) []E {
 	}
 	return out
 }
+
+// CollectErrors runs every validation and returns all errors in input order.
+// Unlike Traverse, it does not allocate storage for successful results.
+func CollectErrors[T, R, E any](items []T, fn func(T) Validation[R, E]) []E {
+	var errs []E
+	for _, item := range items {
+		if v := fn(item); !v.ok {
+			errs = append(errs, v.errors...)
+		}
+	}
+	return errs
+}

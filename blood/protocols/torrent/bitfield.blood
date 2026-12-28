@@ -15,7 +15,7 @@ pub fn read(bytes: [u8], pieces: u64) -> Bitfield fails { torrent.Error } {
         if bytes[bytes.len() - 1].to_u64() & ((1u64 << spare) - 1) != 0 { fail torrent.Error.Invalid { field: "bitfield spare bits" } }
     }
     let result = Bitfield.new(pieces)
-    for i in 0..bytes.len() { result.bytes[i] = bytes[i] }
+    result.bytes.copy_from_slice(0, bytes, 0, bytes.len())
     move result
 }
 
@@ -29,7 +29,12 @@ pub fn Bitfield.set(mut b: Bitfield, index: u64) {
 
 pub fn Bitfield.count(b: Bitfield) -> u64 {
     let count = 0u64
-    for i in 0..b.pieces { if b.contains(i) { count = count + 1 } }
+    // Spare bits are always zero. Count pairs, then nibbles, then bytes.
+    for byte in b.bytes {
+        let pairs = byte - ((byte >> 1) & 85)
+        let halves = (pairs & 51) + ((pairs >> 2) & 51)
+        count += ((halves + (halves >> 4)) & 15).to_u64()
+    }
     count
 }
 

@@ -1,3 +1,4 @@
+import gleam/bit_array
 import gleam/json as encoding
 import gleam/list
 import gleam/result
@@ -36,40 +37,20 @@ pub fn format(input: String) -> Result(String, String) {
 /// Remove insignificant whitespace without changing key order or token spelling.
 pub fn compact(input: String) -> Result(String, String) {
   use _ <- result.try(decode(input))
-  Ok(
-    strip(string.to_graphemes(input), False, False, [])
-    |> list.reverse
-    |> string.concat,
-  )
+  strip(bit_array.from_string(input), False, <<>>)
+  |> bit_array.to_string
+  |> result.map_error(fn(_) { "invalid JSON string" })
 }
 
-fn strip(
-  chars: List(String),
-  quoted: Bool,
-  escaped: Bool,
-  acc: List(String),
-) -> List(String) {
-  case chars {
-    [] -> acc
-    [char, ..rest] ->
-      case quoted {
-        True ->
-          case escaped {
-            True -> strip(rest, True, False, [char, ..acc])
-            False ->
-              case char {
-                "\\" -> strip(rest, True, True, [char, ..acc])
-                "\"" -> strip(rest, False, False, [char, ..acc])
-                _ -> strip(rest, True, False, [char, ..acc])
-              }
-          }
-        False ->
-          case char {
-            " " | "\t" | "\r" | "\n" | "\r\n" -> strip(rest, False, False, acc)
-            "\"" -> strip(rest, True, False, [char, ..acc])
-            _ -> strip(rest, False, False, [char, ..acc])
-          }
-      }
+// UTF-8 bytes outside ASCII cannot be a quote, escape or JSON whitespace.
+fn strip(bytes: BitArray, quoted: Bool, out: BitArray) -> BitArray {
+  case bytes {
+    <<92, c, rest:bits>> if quoted -> strip(rest, True, <<out:bits, 92, c>>)
+    <<34, rest:bits>> -> strip(rest, !quoted, <<out:bits, 34>>)
+    <<c, rest:bits>> if !quoted && { c == 32 || c == 9 || c == 10 || c == 13 } ->
+      strip(rest, False, out)
+    <<c, rest:bits>> -> strip(rest, quoted, <<out:bits, c>>)
+    _ -> out
   }
 }
 

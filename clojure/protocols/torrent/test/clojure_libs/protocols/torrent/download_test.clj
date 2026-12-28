@@ -10,7 +10,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is]])
   (:import [java.nio.file Files LinkOption OpenOption Path]
-           [java.nio.file.attribute FileAttribute]
+           [java.nio.file.attribute FileAttribute PosixFilePermissions]
            [java.util Arrays]
            [java.util.concurrent TimeUnit]))
 
@@ -66,6 +66,11 @@
         (is (= 0 (Files/size (.resolve destination "empty"))))
         (is (Arrays/equals (Arrays/copyOfRange ^bytes (:data service) 3 90001)
                            (Files/readAllBytes (.resolve destination "sub/b"))))
+        (when (.supportsFileAttributeView (Files/getFileStore destination) "posix")
+          (doseq [[name mode] [["" "rwx------"] ["sub" "rwx------"]
+                               ["a" "rw-------"] ["sub/b" "rw-------"]]]
+            (is (= (PosixFilePermissions/fromString mode)
+                   (Files/getPosixFilePermissions (.resolve destination ^String name) output/nofollow)))))
         (is (not (exists? (.resolve directory "multi.part"))))))))
 
 (deftest empty-and-many-files

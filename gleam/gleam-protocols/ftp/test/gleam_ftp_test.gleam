@@ -1,4 +1,5 @@
 import gleam/bit_array
+import gleam/list
 import gleam/result
 import gleam_ftp.{Command, Reply}
 import gleam_ftp/client
@@ -149,4 +150,55 @@ pub fn transfer_loopback_test() {
     },
   )
   |> should.equal(Ok(Nil))
+}
+
+pub fn data_socket_exceeds_control_line_limit_test() {
+  let payload = bit_array.concat(list.repeat(<<0, 255, 13, 10>>, 1024))
+  loopback(
+    fn(socket) {
+      let session = server.new(fn(user, pass) { user == "u" && pass == "p" })
+      use _ <- result.try(server.serve(socket, session))
+      Ok(Nil)
+    },
+    fn(port) {
+      use connection <- result.try(client.connect("127.0.0.1", port, False))
+      let transfer = {
+        use _ <- result.try(client.login(connection, "u", "p"))
+        use _ <- result.try(client.representation(connection, False))
+        use _ <- result.try(client.upload(connection, "/binary", payload, False))
+        use bytes <- result.try(client.retrieve(connection, "/binary", 4096))
+        case bytes == payload {
+          True -> Ok(Nil)
+          False -> Error("large binary transfer changed bytes")
+        }
+      }
+      case transfer {
+        Ok(_) -> client.quit(connection)
+        Error(_) -> {
+          client.close(connection)
+          transfer
+        }
+      }
+    },
+  )
+  |> should.equal(Ok(Nil))
+}
+
+pub fn virtual_file_paths_test() {
+  let session = server.new(fn(_, _) { False })
+  let assert Ok(session) = server.put(session, "/résumé 📂", <<0, 255>>)
+  list.each(
+    ["résumé 📂", "/résumé 📂", "/dir/../résumé 📂", "//./résumé 📂/"],
+    fn(path) { server.get(session, path) |> should.equal(Ok(<<0, 255>>)) },
+  )
+  server.put(session, "/missing/child", <<>>) |> should.be_error
+  server.put(session, "/résumé 📂/child", <<>>) |> should.be_error
+  server.put(session, "/", <<>>) |> should.be_error
+  list.each(["/", "/a/b/c", "/.hidden", "/a/.../c"], fn(path) {
+    gleam_ftp.resolve("/other", path) |> should.equal(Ok(path))
+  })
+  list.each(
+    ["/a/../../bad", "/a/b/../../../bad", "/a\\b", "/a\r", "/b\n", "/a\u{0}b"],
+    fn(path) { gleam_ftp.resolve("/", path) |> should.be_error },
+  )
 }

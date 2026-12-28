@@ -189,6 +189,29 @@ fn port_number(text: String) -> Result(Int, String) {
 
 /// Resolve virtual paths. No host filesystem paths are accepted or returned.
 pub fn resolve(cwd: String, path: String) -> Result(String, String) {
+  case bit_array.from_string(path) {
+    <<47, rest:bits>> ->
+      case canonical_path(rest, True) {
+        True -> Ok(path)
+        False -> resolve_parts(cwd, path)
+      }
+    _ -> resolve_parts(cwd, path)
+  }
+}
+
+// Reuse absolute paths that need no normalisation. Route dot-prefixed
+// segments, repeated separators and control bytes through the full checks.
+fn canonical_path(bytes: BitArray, start: Bool) -> Bool {
+  case bytes {
+    <<>> -> !start
+    <<c, _:bits>> if c == 0 || c == 92 || c == 13 || c == 10 -> False
+    <<c, _:bits>> if start && { c == 46 || c == 47 } -> False
+    <<c, rest:bits>> -> canonical_path(rest, c == 47)
+    _ -> False
+  }
+}
+
+fn resolve_parts(cwd: String, path: String) -> Result(String, String) {
   case
     list.any(["\u{0}", "\\", "\r", "\n"], fn(c) { string.contains(path, c) })
   {

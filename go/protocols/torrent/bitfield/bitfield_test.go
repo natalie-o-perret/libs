@@ -122,3 +122,19 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestCountAcrossWordBoundaries(t *testing.T) {
+	for length := range 160 {
+		b := bitfield.New(length)
+		want := 0
+		for i := range length {
+			if i%3 != 0 {
+				b.Set(i)
+				want++
+			}
+		}
+		if got := b.Count(); got != want {
+			t.Fatalf("%d positions: count=%d, want %d", length, got, want)
+		}
+	}
+}

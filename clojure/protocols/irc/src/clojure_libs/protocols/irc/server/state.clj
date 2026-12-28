@@ -29,8 +29,11 @@
 (defn nick-id
   "Nickname reservation lookup, including connections still registering."
   [state nick]
-  (first (for [[id client] (:clients state)
-               :when (= (message/casefold (or (:nick client) "")) (message/casefold nick))] id)))
+  (let [target (message/casefold nick)]
+    (reduce-kv (fn [_ id client]
+                 (when (= target (message/casefold (or (:nick client) "")))
+                   (reduced id)))
+               nil (:clients state))))
 
 (defn registered-nick-id [state nick]
   (let [id (nick-id state nick)] (when (get-in state [:clients id :registered?]) id)))
