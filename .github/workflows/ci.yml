@@ -88,8 +88,20 @@ jobs:
           roc tui/tests/terminal.roc
 
   irc-sessions:
-    name: IRC session loopback
-    runs-on: ubuntu-24.04
+    name: IRC native TLS (${{ matrix.sdk }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {sdk: x64musl, os: ubuntu-24.04, target: x86_64-unknown-linux-musl}
+          - {sdk: arm64musl, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
+          - {sdk: x64mac, os: macos-26-intel, target: x86_64-apple-darwin}
+          - {sdk: arm64mac, os: macos-26, target: aarch64-apple-darwin}
+          - {sdk: x64win, os: windows-2025, target: x86_64-pc-windows-msvc}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -97,15 +109,35 @@ jobs:
       - uses: roc-lang/setup-roc@19c9da4f0158ca74c4ac27d8999c17b5c2739cbf  # main, 2026-11-25
         with:
           version: 0.1.0
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y musl-tools zstd
+      - name: Install macOS archive tools
+        if: runner.os == 'macOS'
+        run: command -v zstd || brew install zstd
+      - name: Install Windows C compiler
+        if: runner.os == 'Windows'
+        uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f  # v2.0.5
+        with:
+          version: 0.17.0
       - name: Build native IRC apps with TLS
         env:
           RUSTUP_TOOLCHAIN: "1.97.1"
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y musl-tools zstd
-          rustup toolchain install 1.97.1 --profile minimal --target x86_64-unknown-linux-musl --component llvm-tools-preview
+          rustup toolchain install 1.97.1 --profile minimal --target "${{ matrix.target }}" --component llvm-tools-preview
           bash protocols/irc/native/build.sh
+      - name: Test mutual TLS, refused connections and simultaneous clients
+        timeout-minutes: 3
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python protocols/irc/tests/native_tls.py irc-server.exe irc-client.exe irc-bouncer.exe
+          else
+            python3 protocols/irc/tests/native_tls.py ./irc-server ./irc-client ./irc-bouncer
+          fi
       - name: Check sessions over local TCP
+        if: matrix.sdk == 'x64musl'
         run: |
           roc check protocols/irc/tests/sessions.roc
           roc test protocols/irc/tests/sessions.roc
@@ -119,9 +151,11 @@ jobs:
           roc check protocols/irc/tests/apps.roc
           roc protocols/irc/tests/apps.roc -- ./irc-server ./irc-client ./irc-bouncer
       - name: Check simultaneous clients, detach and shared replay
+        if: matrix.sdk == 'x64musl'
         timeout-minutes: 2
         run: python3 protocols/irc/tests/multi.py ./irc-server ./irc-bouncer
       - name: Check native TLS, multi-channel chat, restart and history validation
+        if: matrix.sdk == 'x64musl'
         timeout-minutes: 2
         run: python3 protocols/irc/tests/parity.py ./irc-server ./irc-client ./irc-bouncer
 

@@ -163,13 +163,31 @@ this pure core. Dormant sessions still count towards the room's 64-member bound.
 
 ## Run the three apps
 
-Build the three native executables from the repository root on Linux x86-64.
-Install Roc 0.1.0, Rust with rustup, a C toolchain, musl-tools, curl, Git and zstd.
+Build on the machine that will run the apps. The build selects a native
+target from the five architectures supplied by basic-cli 0.28.1. Install
+Roc 0.1.0, Rust with rustup, curl, Git and zstd or 7-Zip.
+
+| System | Processors | Additional build tools |
+| --- | --- | --- |
+| Linux | x86-64, ARM64 | C toolchain and musl-tools |
+| macOS | Intel, Apple Silicon | Xcode command line tools |
+| Windows | x86-64 | Git Bash, MSVC build tools, Windows SDK, Zig 0.17.0 and Python 3 for the platform compiler adapter |
+
+Run these commands from the repository root in Bash (Git Bash on Windows).
+On Linux, install the musl target for your CPU first with
+`rustup target add --toolchain 1.97.1 x86_64-unknown-linux-musl` or
+`rustup target add --toolchain 1.97.1 aarch64-unknown-linux-musl`
+after installing Rust 1.97.1.
 
 ```sh
-rustup toolchain install 1.97.1 --profile minimal --target x86_64-unknown-linux-musl --component llvm-tools-preview
+rustup toolchain install 1.97.1 --profile minimal --component llvm-tools-preview
 RUSTUP_TOOLCHAIN=1.97.1 bash protocols/irc/native/build.sh
 ```
+
+All three binaries contain the TLS implementation. On Windows they have an
+`.exe` suffix. CI builds and runs a two-device mutual TLS test on each target.
+To repeat it, run `python3 protocols/irc/tests/native_tls.py ./irc-server ./irc-client ./irc-bouncer`
+with OpenSSL on PATH. On Windows use `python` and include the `.exe` suffixes.
 
 The script verifies the two Roc package archives and the basic-cli 0.28.1
 source revision. It builds the host with Cargo's locked dependency versions
