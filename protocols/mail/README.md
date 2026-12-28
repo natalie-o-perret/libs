@@ -3,7 +3,9 @@
 Pure Roc building blocks for SMTP (RFC 5321), POP3 (RFC 1939/2449) and a small
 RFC 5322/MIME text profile. Exported through `Mail.Smtp`, `Mail.Pop3` and
 `Mail.Message`. No sockets, TLS, credentials lookup, clocks or disk effects.
-The only package dependency is this repository's `data.Base64`.
+The only package dependency is `data.Base64` via `../../data/main.roc`.
+Run [the bundle script](../../scripts/bundle.sh) from the repository root
+to include Base64 in the standalone archive under `dist/protocols/mail/`.
 
 ## SMTP
 

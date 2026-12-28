@@ -32,6 +32,10 @@ for pkg in api-docs data tui protocols/ftp protocols/http protocols/irc protocol
     esac
     (cd "$src" && roc bundle "$@")
     tar -xf "$src"/*.tar.zst -C "$check"
-    (cd "$check" && roc check main.roc && roc test main.roc --no-cache --jobs=2)
+    # Roc 0.1.0 can crash during native lowering of the extracted HTTP tests.
+    # Run that archive with the interpreter. The source matrix still checks dev.
+    mode=dev
+    if [ "$pkg" = protocols/http ]; then mode=interpreter; fi
+    (cd "$check" && roc check main.roc && roc test main.roc --no-cache --jobs=2 --opt="$mode")
     cp "$src"/*.tar.zst "$dest/$pkg/"
 done
