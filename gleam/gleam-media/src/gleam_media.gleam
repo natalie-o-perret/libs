@@ -81,7 +81,15 @@ fn decode(
   maximum: Int,
 ) -> Result(BitArray, Error) {
   let args =
-    ["-nostdin", "-xerror", "-noautorotate", "-threads", "1", ..input(path)]
+    [
+      "-hide_banner",
+      "-nostdin",
+      "-xerror",
+      "-noautorotate",
+      "-threads",
+      "1",
+      ..input(path)
+    ]
     |> list.append([
       "-map",
       "0:" <> int.to_string(index),

@@ -105,7 +105,7 @@ pub fn info(path: str) -> Info needs { std.sys.Fs, std.sys.Process } fails { Err
 
 priv fn decode(file: str, index: u64, output: Vec<str>, limit: u64) -> Vec<u8>
     needs { std.sys.Process } fails { Error, std.sys.IoError } {
-    let cmd = command("ffmpeg", ["-nostdin", "-xerror", "-noautorotate"])
+    let cmd = command("ffmpeg", ["-hide_banner", "-nostdin", "-xerror", "-noautorotate"])
     add_input(mut cmd, file)
     for arg in ["-map", "0:${index}", "-threads", "1"] { std.sys.arg(mut cmd, arg) }
     for arg in output { std.sys.arg(mut cmd, arg) }

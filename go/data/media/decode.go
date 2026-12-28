@@ -12,7 +12,7 @@ func (f *File) decode(ctx context.Context, x, y, stride int, options ...string) 
 	if x > 128*mib/stride/y {
 		return nil, errors.New("decoded media exceeds 128 MiB")
 	}
-	args := []string{"-nostdin", "-xerror", "-noautorotate"}
+	args := []string{"-hide_banner", "-nostdin", "-xerror", "-noautorotate"}
 	args = append(args, input(f.path)...)
 	args = append(args, "-threads", "1")
 	args = append(args, options...)

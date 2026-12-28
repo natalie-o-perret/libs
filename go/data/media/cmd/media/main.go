@@ -13,18 +13,18 @@ import (
 	"github.com/natalie-o-perret/libs/go/data/media"
 )
 
-var usage = errors.New("usage: media (info|frame|audio|entries) PATH | media read PATH INDEX")
+var errUsage = errors.New("usage: media (info|frame|audio|entries) PATH | media read PATH INDEX")
 
 func run(ctx context.Context, args []string) ([]byte, error) {
 	if len(args) == 3 && args[0] == "read" {
 		index, err := strconv.ParseUint(args[2], 10, 31)
 		if err != nil {
-			return nil, usage
+			return nil, errUsage
 		}
 		return media.Read(ctx, args[1], int(index))
 	}
 	if len(args) != 2 {
-		return nil, usage
+		return nil, errUsage
 	}
 	switch args[0] {
 	case "entries":
@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string) ([]byte, error) {
 			return json.Marshal(file.Info())
 		}
 	}
-	return nil, usage
+	return nil, errUsage
 }
 
 func main() {

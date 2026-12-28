@@ -90,7 +90,7 @@
 (defn- decode ^bytes [file index args limit]
   (when-not index (throw (ex-info "Missing requested stream" {})))
   (when (> limit (* 128 mib)) (throw (ex-info "Decoded media exceeds 128 MiB" {})))
-  (let [command (into ["ffmpeg" "-nostdin" "-xerror" "-noautorotate"]
+  (let [command (into ["ffmpeg" "-hide_banner" "-nostdin" "-xerror" "-noautorotate"]
                       (concat (input file) ["-map" (str "0:" index) "-threads" "1"] args ["pipe:1"]))
         output (capture command limit)]
     (when (zero? (alength output)) (throw (ex-info "Empty decoded output" {})))
