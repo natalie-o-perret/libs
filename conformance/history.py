@@ -22,8 +22,13 @@ def main():
             "Source inventory")
     archive = "refs/remotes/origin/history/sources"
     require(git("show", archive + ":refs.txt"), inventory.decode().strip(), archive)
+    clojure = Path("docs/clojure-sources.txt").read_bytes()
+    require(hashlib.sha256(clojure).hexdigest(),
+            "b2a6908d3770013f358f1bace156577d3113fa10da444a226cd9e9594b1788b6",
+            "Clojure inventory")
     tips = set()
-    for entry in inventory.decode().splitlines():
+    clojure_tips = set()
+    for entry in (inventory + clojure).decode().splitlines():
         sha, name = entry.split()
         lang, kind, ref = name.split("/", 2)
         if kind == "heads":
@@ -35,13 +40,19 @@ def main():
         else:
             raise ValueError(name)
         require(git("rev-parse", "--verify", dest), sha, name)
-        tips.add(git("rev-parse", "--verify", sha + "^{commit}"))
+        group = clojure_tips if lang == "clojure" else tips
+        group.add(git("rev-parse", "--verify", sha + "^{commit}"))
         if kind == "heads" and ref == "main":
             git("merge-base", "--is-ancestor", sha, revision)
     data = "\n".join(sorted(tips)) + "\n"
     require(git("rev-list", "--count", "--stdin", data=data), "373", "Source commits")
     require(git("rev-list", "--count", "^" + archive, "--stdin", data=data), "0", "Unarchived commits")
-    print("All 373 commits and 170 original refs verified. All four default branches are ancestors.")
+    clojure_main = "refs/remotes/origin/legacy/clojure/main"
+    for tip in clojure_tips:
+        git("merge-base", "--is-ancestor", tip, clojure_main)
+    require(git("rev-list", "--count", clojure_main), "8", "Clojure commits")
+    require(git("rev-list", "--count", *sorted(tips | clojure_tips)), "381", "Combined commits")
+    print("All 381 commits and 173 original refs verified. All five default branches are ancestors.")
 
 
 if __name__ == "__main__":

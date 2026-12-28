@@ -1,0 +1,8 @@
+.cpcache/
+**/.clj-kondo/.cache/
+**/.clj-kondo/.lock
+**/.clj-kondo/inline-configs/
+.lsp/
+target/
+*.class
+.nrepl-port
