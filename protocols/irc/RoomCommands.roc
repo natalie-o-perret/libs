@@ -23,14 +23,16 @@ RoomCommands :: [].{
 				line = RoomState.line(RoomState.source(member.nick), command, ["#roc", text])?
 				Ok({ state, deliveries: RoomState.broadcast(state, line).keep_if(|delivery| delivery.id != id) })
 			}
+			("PRIVMSG", [nick, text]) | ("NOTICE", [nick, text]) if Names.nick(nick) and text != "" =>
+				direct(state, id, member.nick, command, nick, text)
 			("NOTICE", _) => Ok(out)
-			("PRIVMSG", ["#roc", ""]) => reply("412", ["No text to send"])
+			("PRIVMSG", [_, ""]) => reply("412", ["No text to send"])
 			("PRIVMSG", ["#roc", _]) | ("PART", ["#roc", ..]) => reply("442", ["#roc", "You are not on that channel"])
 			("NAMES", ["#roc"]) => names_reply(state, id).map_ok(|deliveries| { state, deliveries })
 			("TOPIC", ["#roc"]) => reply("332", ["#roc", "roc-libs local room"])
 			("NICK", [nick]) => rename(state, id, nick)
 			("JOIN", _) | ("PART", _) | ("NAMES", _) | ("TOPIC", _) => reply("403", ["#roc", "Only #roc is supported"])
-			("PRIVMSG", _) => reply("401", ["*", "Use #roc and a message"])
+			("PRIVMSG", _) => reply("401", ["*", "Use #roc or a nickname and a message"])
 			_ => reply("421", [command, "Unknown command"])
 		}
 	}
@@ -56,4 +58,22 @@ rename = |state, id, nick| {
 	line = RoomState.line(RoomState.source(member.nick), "NICK", [nick])?
 	deliveries = if (member.joined) RoomState.broadcast(state, line) else [{ id, line }]
 	Ok({ state: { members: state.members.insert(id, { ..member, nick }) }, deliveries })
+}
+
+## Address a logical member so account delivery can outlive a socket.
+direct : RoomState.State, U64, Str, Str, Str, Str -> Try(RoomState.Output, RoomState.Err)
+direct = |state, id, sender, command, nick, text| {
+	key = Names.key(nick)
+	found = state.members.to_list().find_first(|(_, member)| Names.key(member.nick) == key)
+	match found {
+		Ok((recipient, member)) => {
+			line = RoomState.line(RoomState.source(sender), command, [member.nick, text])?
+			Ok({ state, deliveries: [{ id: recipient, line }] })
+		}
+		Err(_) if command == "NOTICE" => Ok({ state, deliveries: [] })
+		Err(_) => {
+			deliveries = RoomState.reply(state, id, "401", [nick, "No such nick"])?
+			Ok({ state, deliveries })
+		}
+	}
 }

@@ -60,3 +60,5 @@ expect ServerSessions.receive(offline, 20, "PRIVMSG #other hello").map_ok(|out| 
 expect ServerSessions.attach({ ..offline, history: Dict.from_list([(0, [chat])]) }, 10, Account("new"), "charlie").map_ok(|out| out.replay) == Ok([])
 expect ServerSessions.logout({ ..pair, history: Dict.from_list([(0, [chat]), (1, [chat])]) }, 10).map_ok(|out| out.state.history) == Ok(Dict.from_list([(1, [chat])]))
 expect ServerSessions.receive({ ..offline, history: Dict.from_list([(0, List.repeat(chat, 99).prepend(":bob!roc@localhost PRIVMSG #roc evicted"))]) }, 20, "PRIVMSG #roc hello").map_ok(|out| out.state.history.get(0)) == Ok(Ok(List.repeat(chat, 100)))
+
+expect ServerSessions.receive(offline, 20, "PRIVMSG Alice :direct message").map_ok(|out| (out.deliveries, out.state.history)) == Ok(([], Dict.from_list([(0, [":bob!roc@localhost PRIVMSG alice :direct message"])])))

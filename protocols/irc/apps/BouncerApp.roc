@@ -5,6 +5,7 @@ import pf.Tcp
 import irc.Irc
 import BouncerPeer
 import Net
+import Settings
 
 BouncerApp :: [].{
 	run! : U16, U16, Str, Str => Try({}, _)
@@ -12,9 +13,10 @@ BouncerApp :: [].{
 		if upstream_port == 0 {
 			return Err(InvalidPort)
 		}
+		credential = Settings.upstream_password!(password)?
 		started = Irc.Bouncer.start({ nick, user: "roc", real_name: "roc-libs bouncer" }, "bouncer.local", 100)?
 		upstream = Tcp.connect!("127.0.0.1", upstream_port, { connect_timeout: Duration.seconds(2), io_timeout: Duration.seconds(2) })?.with_line_limit(4608)
-		pass = Irc.format({ command: "PASS", params: [password], prefix: NoPrefix, tags: Dict.empty() })
+		pass = Irc.format({ command: "PASS", params: [credential], prefix: NoPrefix, tags: Dict.empty() })
 		_ = Net.write!(upstream, started.upstream.prepend(pass))?
 		core = register!(started.state, upstream, Monotonic.now!())?
 		listener = Tcp.listen!("127.0.0.1", listen_port, Duration.seconds(2))?

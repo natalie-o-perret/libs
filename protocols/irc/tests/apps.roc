@@ -9,6 +9,7 @@ import pf.OsStr
 import pf.Stdout
 import AppsPeer
 import BouncerApps
+import ChatApps
 import AccountsApps
 import PersistentApps
 
@@ -25,7 +26,7 @@ main! = |args| match args {
 		_ = result.map_err(|err| LegacyCheck(Str.inspect(err)))?
 		_ = closed?
 		_ = AccountsApps.run!(server, client).map_err(|err| AccountsCheck(Str.inspect(err)))?
-		Stdout.line!("IRC executables passed: legacy client/server/bouncer, account-owned server reattachment, offline replay, EOF recovery, isolation and LOGOUT.")
+		Stdout.line!("IRC executables passed: interactive chat, direct messages, independent credentials, client/server/bouncer, account-owned server reattachment, offline replay, EOF recovery, isolation and LOGOUT.")
 	}
 	_ => Err(Usage("apps <server-binary> [<client-binary> <bouncer-binary>]"))
 }
@@ -72,6 +73,8 @@ run! = |child, client, bouncer| {
 	_ = AppsPeer.check(alice.read_line!()? == ":cli!roc@localhost QUIT Disconnected", "CLI quit")?
 	timed = AppsPeer.connect!(port)?
 	_ = AppsPeer.check(timed.with_timeout(Duration.seconds(12)).read_line!() == Err(EndOfInput), "registration deadline closes socket")?
+	_ = ChatApps.run!(client, bouncer, port, alice).map_err(|err| InteractiveCheck(Str.inspect(err)))?
+	_ = AppsPeer.check(alice.read_line!()? == ":chat!roc@localhost QUIT Disconnected", "stopping bouncer releases upstream")?
 	_ = BouncerApps.run!(bouncer, port, alice)?
 	Ok({})
 }
