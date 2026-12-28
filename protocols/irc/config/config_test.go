@@ -52,3 +52,20 @@ func TestBouncerConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestTLSOnlyDefaults(t *testing.T) {
+	c := Config{Server: &ServerConfig{TLSListen: ":6697"}, Bouncer: &BouncerConfig{TLSListen: ":6698"}}
+	c.applyDefaults()
+	if c.Server.Listen != "" || c.Bouncer.Listen != "" {
+		t.Fatal("implicit plaintext listener")
+	}
+	if c.validate() == nil {
+		t.Fatal("accepted TLS without keys")
+	}
+	c.Server = &ServerConfig{}
+	c.Bouncer = &BouncerConfig{}
+	c.applyDefaults()
+	if c.Server.Listen != "127.0.0.1:6667" || c.Bouncer.Listen != "127.0.0.1:6668" {
+		t.Fatal("missing loopback defaults")
+	}
+}
