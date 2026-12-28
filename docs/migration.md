@@ -42,6 +42,11 @@ tips still present in GitHub's PR refs. Only default branch contents were
 integrated into the working tree. GitHub reviews, issues and release assets
 remain on the original repositories.
 
+Original branches are available at `origin/legacy/<language>/<branch>`.
+The old version tags are under `legacy/go/<original-tag>`. They retain
+their original Git objects and refer to the old Go module paths. Use
+`go/<module>/vX.Y.Z` for the new paths.
+
 A full clone includes the archive. To inspect an original change, look up
 its SHA in the inventory and use `git show`. For an annotated tag the SHA
 identifies the tag object itself.
@@ -50,4 +55,6 @@ identifies the tag object itself.
 git show 5b1173f67db7e90b776a1cf7b1a85df045a8fd77:protocols/irc/go.mod
 git log --first-parent --oneline main
 git log --oneline origin/history/sources
+git show legacy/go/functionalish/v1.10.0:functionalish/go.mod
+python3 conformance/history.py
 ```
