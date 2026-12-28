@@ -5,6 +5,8 @@ Clojure port of [`go/protocols/ftp`](../../../go/protocols/ftp) at
 Uses Apache Commons Net 3.13.0, Apache FtpServer 1.2.1, and tomlj 1.1.1.
 Requires Clojure 1.12.7 and Java 17 or newer.
 
+[Ecosystem comparison](../../../docs/ecosystem/clojure.md#protocolsftp)
+
 ## Client
 
 ```clojure

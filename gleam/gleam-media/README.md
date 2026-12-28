@@ -9,6 +9,8 @@ PATH. Each feature needs only its own tools. The Erlang adapter passes
 absolute file paths to executables as separate arguments and waits up to
 30 seconds per command.
 
+[Ecosystem comparison](../../docs/ecosystem/gleam.md#gleam-media)
+
 ## Library
 
 ```gleam

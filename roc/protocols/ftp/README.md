@@ -2,6 +2,8 @@
 
 FTP building blocks for Roc (RFC 959, RFC 2428). The control and data connections stay with your platform, like basic-cli's `Tcp`.
 
+[Ecosystem comparison](../../../docs/ecosystem/roc.md#protocolsftp)
+
 ## Ftp
 
 ```roc

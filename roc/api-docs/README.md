@@ -2,6 +2,8 @@
 
 API documentation pages for OpenAPI specs, ported from [`go/api-docs`](../../go/api-docs).
 
+[Ecosystem comparison](../../docs/ecosystem/roc.md#api-docs)
+
 ## ApiDocs
 
 `ApiDocs.scalar_page` builds a full HTML page that shows a spec with [Scalar](https://scalar.com).

@@ -7,6 +7,8 @@ run over real sockets. This is not yet a full replacement for the Go ircd.
 
 Requires Clojure 1.12.7 and JDK 21. Dependencies are pinned in `deps.edn`.
 
+[Ecosystem comparison](../../../docs/ecosystem/clojure.md#protocolsirc)
+
 ## Run
 
 From this directory:

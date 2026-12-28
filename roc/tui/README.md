@@ -16,6 +16,8 @@ output = Tui.Screen.render(First, frame)
 Use `tui: "path/to/libs/roc/tui/main.roc"` in the app header.
 The application writes `output` and owns raw mode, terminal dimensions and I/O.
 
+[Ecosystem comparison](../../docs/ecosystem/roc.md#tui)
+
 ## Keys and editing
 
 `Keys.feed(state, bytes)` returns ordered keys and the next decoder state.

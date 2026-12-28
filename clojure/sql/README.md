@@ -55,3 +55,5 @@ explicit map bindings. Unlike the original streaming API, cursor errors are not
 silently discarded.
 
 Run `clojure -M:test` in this directory.
+
+[Ecosystem comparison](../../docs/ecosystem/clojure.md#sql)

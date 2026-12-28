@@ -5,6 +5,8 @@ Use Roc 0.1.0 and the pinned basic-cli 0.28.1 platform. Put `ffprobe` and
 [libs-archive helper](../../tools/archive) with libarchive and put it on
 PATH. Each feature needs only its own tools.
 
+[Ecosystem comparison](../../docs/ecosystem/roc.md#media)
+
 ## Library
 
 Add `files: "../libs/roc/media/main.roc"` to your app dependencies. The CLI

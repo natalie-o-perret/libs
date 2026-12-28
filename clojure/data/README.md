@@ -3,6 +3,8 @@
 Clojure port of [`go/data`](../../go/data) at `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7`.
 Requires Clojure 1.12.7 and Java 17 or newer. Dependencies are pinned in `deps.edn`.
 
+[Ecosystem comparison](../../docs/ecosystem/clojure.md#data)
+
 ## Use
 
 Add this module with `clojure-libs/data {:local/root "path/to/libs/clojure/data"}`

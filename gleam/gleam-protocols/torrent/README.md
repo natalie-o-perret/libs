@@ -6,6 +6,8 @@ The Gleam CLI supports `info`. The [Go CLI](https://github.com/natalie-o-perret/
 has since added `download`. This port lacks whole-file downloads, a seeder,
 magnet resolution and DHT.
 
+[Ecosystem comparison](../../../docs/ecosystem/gleam.md#gleam-protocolstorrent)
+
 ## Parity
 
 | Go source | Gleam module | Status and differences |

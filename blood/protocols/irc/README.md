@@ -9,6 +9,8 @@ The private FFI operations borrow nonblocking sockets. Blood owns their descript
 The Blood SDK and the application's protocol code remain experimental and unaudited.
 The [source parity table](#source-feature-parity) separates working features, native equivalents and real gaps.
 
+[Ecosystem comparison](../../../docs/ecosystem/blood.md#protocolsirc)
+
 ## Messages and wire boundaries
 
 ```blood

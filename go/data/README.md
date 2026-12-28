@@ -3,6 +3,8 @@
 `go-data` provides small, consistent packages for structured data formats and
 deterministic traversal of decoded Go values.
 
+[Ecosystem comparison](../../docs/ecosystem/go.md#data)
+
 ## Packages
 
 | Package | Purpose |

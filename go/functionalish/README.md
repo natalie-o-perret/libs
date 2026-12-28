@@ -16,6 +16,8 @@ fluent pipelines via Go 1.27 generic methods.
 > We're using them for `Option[T]`, `Result[T,E]`, and lazy pipelines
 > instead of `if err != nil` sixty times per file.
 
+[Ecosystem comparison](../../docs/ecosystem/go.md#functionalish)
+
 ## Packages
 
 | Package      | Description                                                            |

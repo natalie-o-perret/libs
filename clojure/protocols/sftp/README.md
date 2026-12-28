@@ -5,6 +5,8 @@ Clojure port of [`go/protocols/sftp`](../../../go/protocols/sftp) at
 Requires Clojure 1.12.7 and Java 17 or newer. The daemon uses Apache MINA SSHD
 2.21.0, with its Ed25519 provider `net.i2p.crypto/eddsa` 0.3.0. No custom SSH or crypto.
 
+[Ecosystem comparison](../../../docs/ecosystem/clojure.md#protocolssftp)
+
 ## Namespaces
 
 All names start with `clojure-libs.protocols.sftp.`:

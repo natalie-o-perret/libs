@@ -20,6 +20,8 @@ let output = tui.screen.render(.First, frame)
 Write `output` to the terminal. Frame construction can fail with
 `tui.screen.Error.InvalidSize` or `.InvalidCursor`.
 
+[Ecosystem comparison](../../docs/ecosystem/blood.md#tui)
+
 ## Dependencies
 
 `package.blood` uses Blood's `terminal` package, not its `tui` package, avoiding

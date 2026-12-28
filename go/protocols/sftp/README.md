@@ -6,6 +6,8 @@ An embeddable [SFTP version 3](https://www.ietf.org/archive/id/draft-ietf-secsh-
 client and server for Go. The `sftp` package handles wire messages, `client`
 provides file operations and `server` accepts a filesystem backend.
 
+[Ecosystem comparison](../../../docs/ecosystem/go.md#protocolssftp)
+
 ## Library client
 
 Provide an SSH username, a configured authentication method and a known_hosts

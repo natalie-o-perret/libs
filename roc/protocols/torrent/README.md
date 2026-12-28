@@ -2,6 +2,8 @@
 
 BitTorrent building blocks for Roc.
 
+[Ecosystem comparison](../../../docs/ecosystem/roc.md#protocolstorrent)
+
 ## Torrent
 
 Decodes and encodes bencode (BEP 3), the format of .torrent files and tracker responses.

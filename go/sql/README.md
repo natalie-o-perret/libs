@@ -13,6 +13,8 @@ Use the latest patched stable Go release.
 >
 > Query helpers return `result.Result`. Use `QueryEach` to stream rows with error reporting.
 
+[Ecosystem comparison](../../docs/ecosystem/go.md#sql)
+
 ## Packages
 
 | Package | Description                                                                                            |

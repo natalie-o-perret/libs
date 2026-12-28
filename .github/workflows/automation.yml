@@ -10,6 +10,7 @@ name: Automation
     paths:
       - '.github/workflows/**'
       - '.github/scripts/*dependabot*.py'
+      - 'docs/ecosystem/**'
 
 permissions:
   contents: read
@@ -22,6 +23,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check ecosystem comparison coverage and evidence
+        run: python3 docs/ecosystem/check.py
       - name: Check the merge policy and workflow coverage
         run: /usr/bin/python3 -B -m unittest discover -s .github/scripts -p 'test_dependabot*.py' -v
       - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0

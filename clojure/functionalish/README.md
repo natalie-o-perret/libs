@@ -5,6 +5,8 @@ from the [original Go snapshot](../PORTING.md).
 This module uses Clojure 1.12.7 and the JDK, with no extra runtime dependencies.
 It is a behavioural port, not a source-compatible Go API.
 
+[Ecosystem comparison](../../docs/ecosystem/clojure.md#functionalish)
+
 ## Namespaces and examples
 
 ```clojure
