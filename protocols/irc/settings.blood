@@ -19,7 +19,7 @@ pub struct Network { name: str, client: Client, auto_connect: bool = false }
 pub struct Bouncer {
     listen: str = "127.0.0.1:6668", tls_listen: str = "", tls_cert: str = "", tls_key: str = "",
     users: Map<str, str> = Map.new<str, str>(), networks: Vec<Network> = [],
-    history_file: str = "", history_limit: u64 = 500,
+    history_file: str = "", history_limit: u64 = 500, history_sqlite: bool = false,
 }
 pub struct Config { server: Option<Server> = .None, client: Option<Client> = .None, bouncer: Option<Bouncer> = .None }
 
@@ -175,9 +175,10 @@ priv fn read_bouncer(value: toml.Value) -> Bouncer fails { irc.Error } {
     }
     if value.get("history") is .Some(history) {
         let backend = string(history, "backend", "memory")?
-        if backend != "memory" && backend != "file" { fail irc.Error.UnsupportedBackend }
-        out.history_file = if backend == "file" { string(history, "dsn", "")? } else { "" }
-        if backend == "file" && out.history_file.is_empty() { fail irc.Error.InvalidConfig }
+        if backend != "memory" && backend != "file" && backend != "sqlite" { fail irc.Error.UnsupportedBackend }
+        out.history_sqlite = backend == "sqlite"
+        out.history_file = if backend != "memory" { string(history, "dsn", "")? } else { "" }
+        if backend != "memory" && out.history_file.is_empty() { fail irc.Error.InvalidConfig }
         out.history_limit = number(history, "limit", 500)?
     }
     if out.history_limit > 10000 { fail irc.Error.InvalidConfig }

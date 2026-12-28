@@ -37,7 +37,7 @@ Don't use these network applications in production.
 
 After fetching dependencies, run `bash protocols/irc/build.sh`.
 The [native IRC walkthrough](protocols/irc#native-applications) connects the interactive client through the bouncer to the server.
-It also covers TLS, named accounts, history and XDCC.
+It also covers TLS, named accounts, file and SQLite history, and XDCC.
 
 ## Use
 

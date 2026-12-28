@@ -270,6 +270,12 @@ dsn = "private/bouncer-history.json"
 limit = 500
 ```
 
+For SQLite storage, set `backend = "sqlite"` and `dsn = "private/bouncer-history.sqlite"` in `[bouncer.history]`.
+Use a dedicated local file in a private directory. The bouncer creates new databases with mode 0600.
+Each update replaces one validated snapshot in a SQLite transaction, using the same retention limits and sibling lock as the file backend.
+This favours small deployments. It rewrites the snapshot on changes and uses its own schema.
+Omit the history section to keep recent messages in memory.
+
 Authenticate downstream with `PASS alice/local:alice-private-test-token` or `PASS alice:alice-private-test-token` for the 1st network.
 TLS downstreams also accept SASL PLAIN using `alice/local` as `sasl_user` and the user token as `sasl_pass`.
 Tokens use constant-time comparison. Unknown users, networks and wrong tokens get the same refusal.
@@ -348,8 +354,8 @@ Compared with Go `71d13e4567caa8d5edbb2cd3ec5382b40a54f0f7` and Roc `1c66106f29c
 | Go network CHATHISTORY and TARGETS | Implemented | Real command dispatch, membership/private ownership, batches, completeness and labels |
 | Go multi-network/multi-downstream bouncer | Implemented | Shared per-network identity, independent authenticated sockets/CAP state, lazy/autoconnect and validated TLS both ways |
 | Go bouncer history and reconnect | Native equivalent | Bounded reconnect with surviving downstreams, confirmed/configured rejoin, fresh state, offline history and durable-before-fan-out publication |
-| History persistence | Native equivalent | Locked atomic/fsynced file backend plus memory. Go now includes SQLite storage |
-| SQLite | Not implemented, not a native blocker | Blood's `bsqlite` exists. `backend = "sqlite"` returns `UnsupportedBackend` |
+| History persistence | Native equivalent | Locked atomic/fsynced file backend plus memory |
+| SQLite | Native bouncer backend | Blood uses `sql.sqlite` with a private snapshot schema. Go also supports SQLite. Their database files are independent |
 | Go TOML server/bouncer configuration | Implemented with explicit exclusions | Source field families plus client/custom CA/file history settings. bcrypt, STS and EXTERNAL configs fail closed. Port-zero and Roc positional commands remain available |
 | Go DCC active transfers, resume offsets and XDCC pack/slot logic | Native equivalent, partial orchestration | Checked native send/receive/download and reservation completion. The progress callback supports cancelling an active download. Callers still own background tasks and reverse connections |
 | Go ircx pack listing and full flag CLI | Adapted | Pack listing, flags, channel joins and progress work with loopback peers. Downloads require an explicit destination file |

@@ -60,7 +60,7 @@ pub fn tick(mut input: Input, mut connection: irc.transport.Connection)
     }
     for byte in chunk.view_of() {
         if byte == 10 {
-            if input.pending.len() > 0 && input.pending[input.pending.len() - 1] == 13 { let _ = try input.pending.pop() }
+            if input.pending.len() > 0 && input.pending[input.pending.len() - 1] == 13 { input.pending.truncate(input.pending.len() - 1) }
             if !input.pending.is_empty() { submit(mut input, mut connection)? }
             if input.done { break }
         } else {
