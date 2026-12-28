@@ -256,11 +256,9 @@ pub fn handle(server: Server, request: Request) -> #(Server, Response) {
             |> dict.to_list
             |> list.filter(fn(pair) { pair.0 != path && parent(pair.0) == path })
             |> list.map(fn(pair) {
-              Name(
-                string.split(pair.0, "/") |> list.last |> result.unwrap(""),
-                "",
-                metadata(pair.1),
-              )
+              let name =
+                string.split(pair.0, "/") |> list.last |> result.unwrap("")
+              Name(name, name, metadata(pair.1))
             })
           let server =
             Server(
@@ -321,7 +319,7 @@ fn path_request_available(
         Ok(entry) -> #(server, Attrs(metadata(entry)))
         Error(_) -> status(server, 2, "No such file")
       }
-    Realpath(_) -> #(server, Names([Name(path, "", attrs.empty())]))
+    Realpath(_) -> #(server, Names([Name(path, path, attrs.empty())]))
     Open(_, flags, attributes) -> {
       let _ = attributes
       let existing = dict.get(server.entries, path)

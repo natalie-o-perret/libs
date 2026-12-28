@@ -1,5 +1,5 @@
 -module(sftp_test_ffi).
--export([loopback/2, with_temp/1, write_file/2, read_file/1, symlink/2, hardlink/2,
+-export([client_args/0, loopback/2, with_temp/1, write_file/2, read_file/1, symlink/2, hardlink/2,
          subsystem/1, auth_policy/0, cleanup_on_error/1, key_policy/1,
          client_events/0, concurrent_rename/1, release_updated_state/0]).
 normal(ok) -> {ok, nil};
@@ -177,3 +177,7 @@ concurrent_rename(Root) ->
     lists:foreach(fun({_, Mon}) -> erlang:demonitor(Mon, [flush]) end, Workers),
     {ok, [_, _]} = file:list_dir(Root),
     nil.
+
+client_args() ->
+    [Port, Directory] = init:get_plain_arguments(),
+    {list_to_integer(Port), unicode:characters_to_binary(Directory)}.

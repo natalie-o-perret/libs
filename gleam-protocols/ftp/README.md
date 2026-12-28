@@ -45,7 +45,7 @@ reject fractional-byte bit arrays with a Result error.
 
 ## Local daemon
 
-Create an existing dedicated data directory and copy `ftpd.example.toml`.
+Create an existing dedicated data directory and copy `priv/ftpd.example.toml` to `ftpd.toml`.
 Set its top-level `root` to that directory and replace the example credentials.
 Protect the configuration file with mode 0600 because it contains passwords.
 

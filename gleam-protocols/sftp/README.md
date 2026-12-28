@@ -9,11 +9,11 @@ and `public_key` installed. MIT licensed, including the upstream notice.
 | Go source | Gleam module | Status and differences |
 | --- | --- | --- |
 | `sftp/packet.go`, `init.go`, `sftp.go` | `gleam_sftp` | Bounded framing, exact reads, byte strings, uint32/uint64 and v3 handshake. Typed requests and responses replace numeric catalogues |
-| `sftp/attr.go` | `attrs`, `response` | Zero-preserving optional size, owner, mode, paired timestamps, extensions and STATUS. Correct v3 timestamp flags and NAME counts, rather than the upstream wire bugs |
+| `sftp/attr.go` | `attrs`, `response` | Zero-preserving optional size, owner, mode, paired timestamps, extensions and STATUS. Paired v3 timestamp flags and explicit NAME counts |
 | `client/client.go` | `client`, `request`, `response` | Open, create, append, sequential file offsets, bounded read/write, close, stat/lstat/fstat, mkdir, remove, rmdir, rename, realpath and collecting directory listings. Adds setstat/fsetstat. No concurrent pending requests, Go contexts or automatic retry |
 | `server/server.go` | `backend`, `server` | Generic state/dispatch/release contract and bounded virtual backend. Both support directory renames. Virtual metadata remains synthetic and virtual setstat/fsetstat are unsupported |
-| `server/backend/osfs` | `osfs`, `sftp_osfs.erl` | Real OS files, sparse writes, append, exclusive creation, permissions, uid/gid, timestamps, attributes, batched directory reads and directory renames. Safer than upstream: no traversal, symlink traversal, hard-linked files, overwrite-on-rename or recursive rmdir |
-| `cmd/sftpd` | `ssh`, `cli`, Erlang adapters | OTP public-key-only listener, explicit host keys and authorised keys, user allowlist, strict client known_hosts verification and authenticated subsystem channel adapter. No SSH connection or OpenSSH interoperability test has been run. These adapters are not production-validated |
+| `server/backend/osfs` | `osfs`, `sftp_osfs.erl` | Real OS files, sparse writes, append, exclusive creation, permissions, uid/gid, timestamps, attributes, batched directory reads and directory renames. Rejects traversal, symlink traversal, hard-linked files, overwrite-on-rename or recursive rmdir |
+| `cmd/sftpd` | `ssh`, `cli`, Erlang adapters | OTP public-key-only listener, explicit host keys and authorised keys, user allowlist, strict client known_hosts verification and authenticated subsystem channel adapter. The CLI server is tested against an OpenSSH client on loopback. Outgoing OTP SSH connections are tested against the bundled server |
 
 Not a complete general-purpose SFTP implementation. No symlink/readlink requests,
 extensions, password authentication, encrypted-key passphrase interface,
@@ -129,7 +129,15 @@ client state. Request ids and transport ordering cannot safely be retried.
 gleam format --check src test
 gleam check
 gleam test
+python3 test/openssh_loopback.py
 ```
+
+The Python test starts this package's CLI on Linux loopback with temporary
+Ed25519 keys and a pinned host key. It uses OpenSSH `sftp` and `ssh-keygen`.
+It verifies an upload, a non-empty `ls -l` listing and an identical multi-block
+download. A second connection uses the Gleam OTP client to read the upload
+and write a binary reply. OS listings supply a separate display name with permissions, link
+count, numeric owner and group, byte size and UTC modification time.
 
 Tests cover the original v3 wire fixes and loopback protocol fixture, fractional
 bytes, real temporary-directory persistence, permissions and times, sparse and
@@ -139,5 +147,5 @@ replacement protection, backend cleanup, directory draining and client wrappers.
 OTP subsystem fragmentation and client data/EOF/timeout handling use raw event
 fixtures. Local key fixtures test authorised users, unknown keys, restricted-key
 rejection and known/changed/unknown hosts without making SSH connections.
-The loopback stream fixture is raw TCP, not SSH. Listener startup, full SSH
-authentication and interoperability with real SSH clients remain unverified.
+The raw TCP fixture tests the protocol separately from the OpenSSH check.
+Additional client implementations and an external SSH server remain untested.

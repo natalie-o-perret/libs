@@ -76,6 +76,23 @@ attributes(I) ->
      {some, I#file_info.mode},
      {some, {max(0, I#file_info.atime), max(0, I#file_info.mtime)}}, []}.
 
+%% OpenSSH prints the v3 longname verbatim for "ls -l". Preserve the exact
+%% filename field for operations and render a separate single-line display.
+longname(Name, I) ->
+    Kind = case I#file_info.type of directory -> $d; _ -> $- end,
+    Permissions = [case I#file_info.mode band (1 bsl Bit) of
+                       0 -> $-;
+                       _ -> C
+                   end || {Bit, C} <- lists:zip(lists:seq(8, 0, -1), "rwxrwxrwx")],
+    Safe = [case C < 32 orelse (C >= 127 andalso C =< 159) of
+                true -> $?;
+                false -> C
+            end || C <- unicode:characters_to_list(Name)],
+    Time = calendar:system_time_to_rfc3339(I#file_info.mtime, [{unit, second}, {offset, "Z"}]),
+    unicode:characters_to_binary(io_lib:format("~c~s ~B ~B ~B ~B ~s ~ts",
+        [Kind, Permissions, I#file_info.links, I#file_info.uid, I#file_info.gid,
+         I#file_info.size, Time, Safe])).
+
 room(S) -> true = map_size(maps:get(handles, S)) < 128.
 add_handle(S, Handle) ->
     N = maps:get(next, S),
@@ -213,7 +230,8 @@ dispatch(S, {read_dir, Id}) ->
             Entries = lists:map(fun(Name) ->
                 NameBin = unicode:characters_to_binary(Name),
                 {_, Child} = path(S, relative(S, filename:join(Full, NameBin)), false),
-                {name, NameBin, <<>>, attributes(info(Child))}
+                Info = info(Child),
+                {name, NameBin, longname(NameBin, Info), attributes(Info)}
             end, Batch),
             H = maps:put(Id, {directory, Full, Rest}, maps:get(handles, S)),
             {S#{handles := H}, {names, Entries}};
@@ -247,7 +265,7 @@ dispatch(S, {rename, From, To}) ->
     must(file:rename(F, T)), ok_reply(S);
 dispatch(S, {realpath, P}) ->
     {V, _} = path(S, P, false),
-    {S, {names, [{name, V, <<>>, {attributes, none, none, none, none, []}}]}};
+    {S, {names, [{name, V, V, {attributes, none, none, none, none, []}}]}};
 dispatch(S, _) -> {S, status(enotsup)}.
 
 stat_path(S, P) ->
