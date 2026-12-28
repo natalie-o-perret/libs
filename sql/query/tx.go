@@ -22,7 +22,7 @@ type Tx struct {
 }
 
 // Querier returns the transaction as a [Querier] for use with all package-level
-// query functions ([Query], [QueryAll], [QueryOne], [Exec]).
+// query functions ([Query], [QueryEach], [QueryAll], [QueryOne], [Exec]).
 func (t *Tx) Querier() Querier { return t.raw }
 
 // QueryContext implements [Querier].

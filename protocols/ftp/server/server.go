@@ -43,6 +43,8 @@ type Config struct {
 	// TLS, if set, makes the server accept implicit FTPS on Listen.
 	// The data channel is not TLS-protected by default.
 	TLS *tls.Config
+	// ExplicitTLS requires AUTH TLS before credentials on a plaintext listener.
+	ExplicitTLS bool
 	// WelcomeMessage is sent to clients after login.
 	WelcomeMessage string
 	// PassivePortRange restricts the data-channel ports used for
@@ -79,6 +81,9 @@ type Server struct {
 // New constructs a Server. Defaults are applied for any zero-value
 // fields.
 func New(cfg Config) (*Server, error) {
+	if cfg.ExplicitTLS && cfg.TLS == nil {
+		return nil, errors.New("ftp: ExplicitTLS requires TLS config")
+	}
 	if cfg.Name == "" {
 		cfg.Name = "go-ftp"
 	}
@@ -110,7 +115,7 @@ func (s *Server) ListenAndServe() error {
 	if err != nil {
 		return err
 	}
-	if s.cfg.TLS != nil {
+	if s.cfg.TLS != nil && !s.cfg.ExplicitTLS {
 		ln = tls.NewListener(ln, s.cfg.TLS)
 	}
 	s.ln = ln
@@ -138,6 +143,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	var err error
 	if s.ln != nil {
 		err = s.ln.Close()
+		if errors.Is(err, net.ErrClosed) {
+			err = nil
+		}
 	}
 	done := make(chan struct{})
 	go func() { s.wg.Wait(); close(done) }()

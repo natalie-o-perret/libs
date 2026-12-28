@@ -62,6 +62,7 @@ type Client struct {
 	host     string
 	port     string
 	features []string
+	dataTLS  bool
 }
 
 // New dials the control channel and returns a Client in the
@@ -111,9 +112,16 @@ func DialTLS(cfg Config) (*Client, error) {
 	if cfg.DialTimeout == 0 {
 		cfg.DialTimeout = 30 * time.Second
 	}
+	if cfg.ReadTimeout == 0 {
+		cfg.ReadTimeout = 2 * time.Minute
+	}
 	raw, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), cfg.DialTimeout)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.TLSConfig.ServerName == "" {
+		cfg.TLSConfig = cfg.TLSConfig.Clone()
+		cfg.TLSConfig.ServerName = host
 	}
 	tlsConn := tls.Client(raw, cfg.TLSConfig)
 	if err := tlsConn.Handshake(); err != nil {

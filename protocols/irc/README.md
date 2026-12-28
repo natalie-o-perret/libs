@@ -21,7 +21,7 @@ A client, server, and bouncer implementation for IRC in Go.
 | **`server/`**           | Full ircd: channel modes, user modes, WHOIS/WHO/WHOWAS, OPER/KILL, WALLOPS, IRCv3                   |
 | **`server/mode/`**      | Channel and user mode set management with list modes (+b/+e/+I)                                     |
 | **`bouncer/`**          | Multi-upstream multi-downstream IRC bouncer with history replay and cap bridging                    |
-| **`bouncer/history/`**  | In-memory (ring-buffer) history store, queryable by time window                                     |
+| **`bouncer/history/`**  | Memory and SQLite stores, queryable by time window                                                  |
 | **`config/`**           | TOML config loading with validation and defaults                                                    |
 | **`internal/ringbuf/`** | Generic thread-safe ring buffer                                                                     |
 
@@ -83,6 +83,7 @@ IRC stack (protocol primitives, client, server, bouncer, DCC/XDCC), `go-irc` is 
 |------------|------------------------------|
 | `cmd/ircd` | Standalone IRC server        |
 | `cmd/ircb` | IRC bouncer (ZNC/soju-style) |
+| `cmd/irc`  | Interactive chat client      |
 | `cmd/ircx` | XDCC downloader CLI          |
 
 ### Build
@@ -90,13 +91,14 @@ IRC stack (protocol primitives, client, server, bouncer, DCC/XDCC), `go-irc` is 
 ```bash
 go build ./cmd/ircd   # -> ./ircd
 go build ./cmd/ircb   # -> ./ircb
+go build -o bin/irc ./cmd/irc
 go build ./cmd/ircx   # -> ./ircx
 ```
 
 ### Quick-start: ircd
 
 ```bash
-./ircd                            # runs on :6667 with built-in defaults
+./ircd                            # runs on 127.0.0.1:6667 with built-in defaults
 ./ircd -config ircd.toml          # use config file
 ```
 
@@ -106,7 +108,6 @@ Example `ircd.toml`:
 [server]
 name    = "irc.example.com"
 network = "ExampleNet"
-listen  = ":6667"
 tls_listen = ":6697"
 tls_cert_file = "cert.pem"
 tls_key_file = "key.pem"
@@ -128,42 +129,105 @@ preload   = false
 hostnames = ["irc.example.com"]
 ```
 
-### Quick-start: bouncer
+### Local chat and replay
 
-```bash
-./ircb -config ircb.toml
-```
-
-Clients connect with:
-
-```text
-/server localhost 6668
-/pass myuser/libera:mypassword
-```
-
-Example `ircb.toml`:
+Run `make bins` in this directory. Start `bin/ircd` in one terminal without a config file.
+It listens on loopback. A missing explicit `-config` path is an error.
+Save this local example as `ircb.toml.local` and start `bin/ircb -config ircb.toml.local`
+in a second terminal. Replace the disposable password before use.
 
 ```toml
 [bouncer]
-listen = ":6668"
+listen = "127.0.0.1:6668"
 
 [[bouncer.user]]
-name     = "myuser"
-password = "mypassword"
+name = "guest"
+password = "demo-pass"
 
 [[bouncer.network]]
-name         = "libera"
-server       = "irc.libera.chat:6667"
-nick         = "mynick"
-user         = "myuser"
-realname     = "My Name"
-channels     = ["#go", "#linux"]
+name = "local"
+server = "127.0.0.1:6667"
+nick = "alice"
+channels = ["#chat"]
 auto_connect = true
 
 [bouncer.history]
-backend = "memory"
-limit   = 500
+backend = "sqlite"
+dsn = "history.sqlite"
+limit = 500
 ```
+
+Open two more terminals for Alice and Bob.
+
+```sh
+IRC_PASSWORD='guest/local:demo-pass' bin/irc -server 127.0.0.1:6668 -nick alice
+bin/irc -nick bob -channel '#chat'
+```
+
+Type `/target #chat` as Alice and send a line. Use `/quit` to detach, send a line
+as Bob, then restart Alice to see recent history. Use `/msg alice hello` for direct
+messages. The client also supports `/join #channel`, `/part`, `/nick name` and
+`/target nick`. Add `-tls` for a TLS listener. The client reads PASS from
+`IRC_PASSWORD`. A server with `[server].password` requires a matching PASS.
+Set `password` under `[[bouncer.network]]` for a protected upstream.
+
+- All bouncer users share each configured upstream identity and its history.
+  Use separate instances and files for unrelated users. A bcrypt hash is accepted
+  in `[[bouncer.user]].password`. Use a private directory for configs and history.
+- Use TLS for remote clients and remote upstreams. The configuration below
+  keeps both connections encrypted.
+- With `auto_connect = false` the first authenticated attach starts the upstream.
+  Detaching leaves it running. Lost connections retry after 15 seconds.
+- History defaults to memory. SQLite keeps a bounded backlog per network and
+  target across restarts. Private chat targets are also restored.
+  The bouncer saves confirmed nickname changes and memberships, removes
+  parted or kicked channels and waits for a new JOIN before channel replay.
+  Configured auto-joins still apply on every connection. Channel keys are
+  never saved. A reattached client without
+  CHATHISTORY receives up to 50 recent messages per active target, including
+  previously seen messages. CHATHISTORY clients request the windows they need.
+
+### TLS on both connections
+
+For TLS only, set `tls_listen` and omit `listen`. Neither daemon opens an
+implicit plaintext port in this mode. To also accept local plaintext, specify
+a loopback `listen` explicitly. The server example above uses TLS only.
+For the bouncer, make these changes to the corresponding sections above.
+
+```toml
+[bouncer]
+tls_listen = ":6698"
+tls_cert = "bouncer-chain.pem"
+tls_key = "bouncer-key.pem"
+
+[[bouncer.network]]
+name = "local"
+server = "irc.example.com:6697"
+nick = "alice"
+tls = true
+tls_ca_file = "server-ca.pem"
+auto_connect = true
+```
+
+Connect with `IRC_PASSWORD` set to the bouncer credentials.
+
+```sh
+bin/irc -server bouncer.example.com:6698 -tls -ca-file bouncer-ca.pem -nick alice
+```
+
+Omit `tls_ca_file` and `-ca-file` for system trust. A supplied PEM bundle
+replaces system trust for that connection. Each certificate must cover the
+address used to dial. A CA setting without TLS fails at startup.
+
+Keep each SQLite file in a private directory. Use a fresh database if a network
+name is reassigned to another person or server. Saved nicknames and memberships
+require the original server and configured nick, but message history uses the
+network name. A keyed or invite-only channel may need a manual rejoin.
+
+Run `make bins && python3 integration/chat.py` with OpenSSL installed. The test
+runs all three programmes with plaintext loopback and with TLS on both hops.
+It checks private trust, login, nickname changes, rejoin and direct and
+channel replay after a restart with an unchanged configuration.
 
 ### Quick-start: ircx (XDCC downloader)
 
@@ -285,6 +349,7 @@ go-irc/
 ├── config/                 # TOML config loader
 └── cmd/
     ├── ircd/               # IRC server binary
+    ├── irc/                # Interactive terminal client
     ├── ircb/               # IRC bouncer binary
     └── ircx/               # XDCC CLI downloader
 ```

@@ -6,6 +6,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -55,6 +56,7 @@ func main() {
 			Name:        n.Name,
 			Server:      n.Server,
 			TLS:         n.TLS,
+			TLSCAFile:   n.TLSCAFile,
 			Nick:        n.Nick,
 			User:        n.User,
 			RealName:    n.RealName,
@@ -66,13 +68,22 @@ func main() {
 		}
 	}
 
+	var tlsConfig *tls.Config
+	if bc.TLSListen != "" {
+		cert, err := tls.LoadX509KeyPair(bc.TLSCert, bc.TLSKey)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "ircb: TLS certificate:", err)
+			os.Exit(1)
+		}
+		tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	}
 	b := bouncerpkg.New(bouncerpkg.Config{
-		Listen:   bc.Listen,
+		Listen: bc.Listen, TLSListen: bc.TLSListen, TLSConfig: tlsConfig,
 		Users:    users,
 		Networks: networks,
 		History: bouncerpkg.HistoryConfig{
 			Backend: bc.History.Backend,
-			Limit:   bc.History.Limit,
+			Limit:   bc.History.Limit, DSN: bc.History.DSN,
 		},
 	})
 

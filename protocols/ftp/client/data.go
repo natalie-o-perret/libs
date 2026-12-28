@@ -1,12 +1,13 @@
 package client
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
-	"time"
 
 	"github.com/natalie-o-perret/go-libs/protocols/ftp/ftp"
 )
@@ -21,15 +22,17 @@ type DataChannel struct {
 	Done func() (ftp.Reply, error)
 }
 
-// openDataPassive issues PASV or EPSV, dials the returned address,
-// and returns a DataChannel. The closer drains the final
-// data-completion reply.
+// openDataPassive negotiates a port on the control connection peer.
 func (c *Client) openDataPassive() (*DataChannel, error) {
 	port, err := c.Epsv()
 	if err != nil {
 		return nil, err
 	}
-	addr := net.JoinHostPort(c.host, strconv.Itoa(port))
+	host, _, err := net.SplitHostPort(c.ctrl.RemoteAddr().String())
+	if err != nil {
+		return nil, err
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	dc := &DataChannel{Addr: addr}
 	dc.Done = func() (ftp.Reply, error) {
 		reply, err := c.readReply()
@@ -44,20 +47,38 @@ func (c *Client) openDataPassive() (*DataChannel, error) {
 	return dc, nil
 }
 
-// openDataPassive opens a passive data channel and dials it.
-func (c *Client) dialDataPassive(timeout time.Duration) (*DataChannel, net.Conn, error) {
+// A passive server may wait for accept before sending its preliminary reply.
+// Connect first, then request the transfer. TLS starts after the reply.
+func (c *Client) transfer(cmd, path string) (net.Conn, func() (ftp.Reply, error), error) {
 	dc, err := c.openDataPassive()
 	if err != nil {
 		return nil, nil, err
 	}
-	if timeout == 0 {
-		timeout = 30 * time.Second
-	}
-	conn, err := net.DialTimeout("tcp", dc.Addr, timeout)
+	conn, err := net.DialTimeout("tcp", dc.Addr, c.cfg.DialTimeout)
 	if err != nil {
 		return nil, nil, fmt.Errorf("ftp: dial data: %w", err)
 	}
-	return dc, conn, nil
+	reply, err := c.Do(cmd, path)
+	if err == nil && reply.Code != 125 && reply.Code != ftp.CodeDataOpen {
+		err = reply
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	if c.dataTLS {
+		secure := tls.Client(conn, c.cfg.TLSConfig)
+		ctx, cancel := context.WithTimeout(context.Background(), c.cfg.DialTimeout)
+		defer cancel()
+		if err := secure.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			// The pending completion reply makes this control session unusable.
+			_ = c.Close()
+			return nil, nil, fmt.Errorf("ftp: data TLS: %w", err)
+		}
+		conn = secure
+	}
+	return conn, dc.Done, nil
 }
 
 // Retr issues RETR for path, opens a data channel, and returns a
@@ -65,88 +86,29 @@ func (c *Client) dialDataPassive(timeout time.Duration) (*DataChannel, net.Conn,
 // transfer is complete. The caller must close the underlying data
 // connection and then call Done to drain the final 226.
 func (c *Client) Retr(path string) (rc io.ReadCloser, done func() (ftp.Reply, error), err error) {
-	reply, err := c.Do(ftp.CmdRETR, path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if reply.Code != ftp.CodeDataOpen {
-		return nil, nil, reply
-	}
-	dc, conn, err := c.dialDataPassive(0)
-	if err != nil {
-		return nil, nil, err
-	}
-	return &dataReader{conn: conn}, dc.Done, nil
+	return c.transfer(ftp.CmdRETR, path)
 }
 
 // Stor issues STOR for path, opens a data channel, and returns a
 // Writer that the caller can push file bytes to. After the caller
 // closes the writer, Done must be invoked to drain the final 226.
 func (c *Client) Stor(path string) (wc io.WriteCloser, done func() (ftp.Reply, error), err error) {
-	reply, err := c.Do(ftp.CmdSTOR, path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if reply.Code != ftp.CodeDataOpen {
-		return nil, nil, reply
-	}
-	dc, conn, err := c.dialDataPassive(0)
-	if err != nil {
-		return nil, nil, err
-	}
-	return &dataWriter{conn: conn}, dc.Done, nil
+	return c.transfer(ftp.CmdSTOR, path)
 }
 
 // List issues LIST for path (or the current directory if path is
 // empty) and returns the raw directory listing bytes. Use
 // ParseList from a separate sub-package to interpret the result.
 func (c *Client) List(path string) ([]byte, error) {
-	arg := ""
-	if path != "" {
-		arg = path
-	}
-	reply, err := c.Do(ftp.CmdLIST, arg)
+	conn, done, err := c.transfer(ftp.CmdLIST, path)
 	if err != nil {
 		return nil, err
 	}
-	if reply.Code != ftp.CodeDataOpen {
-		return nil, reply
-	}
-	dc, conn, err := c.dialDataPassive(0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = conn.Close() }()
-	buf := make([]byte, 0, 4096)
-	tmp := make([]byte, 4096)
-	for {
-		n, err := conn.Read(tmp)
-		if n > 0 {
-			buf = append(buf, tmp[:n]...)
-		}
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				break
-			}
-			break
-		}
-	}
-	if _, err := dc.Done(); err != nil {
+	buf, readErr := io.ReadAll(conn)
+	closeErr := conn.Close()
+	_, finishErr := done()
+	if err := errors.Join(readErr, closeErr, finishErr); err != nil {
 		return nil, err
 	}
 	return buf, nil
 }
-
-type dataReader struct {
-	conn net.Conn
-}
-
-func (d *dataReader) Read(p []byte) (int, error) { return d.conn.Read(p) }
-func (d *dataReader) Close() error               { return d.conn.Close() }
-
-type dataWriter struct {
-	conn net.Conn
-}
-
-func (d *dataWriter) Write(p []byte) (int, error) { return d.conn.Write(p) }
-func (d *dataWriter) Close() error                { return d.conn.Close() }

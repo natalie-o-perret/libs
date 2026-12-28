@@ -11,15 +11,14 @@ Use the latest patched stable Go release.
 > [!NOTE]
 > Companion library to [go-functionalish](https://github.com/natalie-o-perret/go-libs/tree/main/functionalish).
 >
-> Query results are `result.Result[seq.Seq[T], error]` or `result.Result[option.Option[T], error]` —
-> first-class citizens in a railway pipeline, not bare `(T, error)` pairs with sixty `if err != nil` blocks.
+> Query helpers return `result.Result`. Use `QueryEach` to stream rows with error reporting.
 
 ## Packages
 
-| Package | Description                                                                            |
-|---------|----------------------------------------------------------------------------------------|
-| `scan`  | `Mapper[T]` -- explicit, zero-reflection column -> field bindings                      |
-| `query` | `Query[T]`, `QueryAll[T]`, `QueryOne[T]`, `Exec`, `WithTx[T]` -- typed query execution |
+| Package | Description                                                                                            |
+|---------|--------------------------------------------------------------------------------------------------------|
+| `scan`  | `Mapper[T]` -- explicit, zero-reflection column -> field bindings                                      |
+| `query` | `Query[T]`, `QueryEach[T]`, `QueryAll[T]`, `QueryOne[T]`, `Exec`, `WithTx[T]` -- typed query execution |
 
 ## Quick start
 
@@ -67,7 +66,28 @@ res := query.QueryAll(ctx, db, UserMapper,
 users := res.UnwrapOr(nil)
 ```
 
-#### Query -- lazy cursor-backed Seq[T]
+#### QueryEach streams rows and reports errors
+
+```go
+res := query.QueryEach(ctx, db, UserMapper, func(u User) error {
+    _, err := fmt.Fprintln(w, u.Name)
+    return err
+}, "SELECT id, name, age FROM users WHERE age >= $1 ORDER BY id", 18)
+if res.IsErr() {
+    return res.UnwrapErr()
+}
+fmt.Println("Rows written", res.Unwrap())
+```
+
+The callback runs synchronously and returns an error to stop. On success
+you get the number of rows visited. The cursor closes before return, even
+on early exit. Use `errors.Is` to recognise a callback or database error.
+Rows already sent to a writer stay written if a later row fails.
+
+#### Query returns a lazy cursor-backed Seq[T]
+
+Consume this sequence once. Leaving it unstarted holds the cursor open.
+A scan or driver error during iteration silently truncates the results.
 
 ```go
 res := query.Query(ctx, db, UserMapper, "SELECT id, name, age FROM users ORDER BY id")
@@ -170,17 +190,16 @@ Code generation (sqlc, Ent, jet) is a valid approach but adds a workflow step
 you didn't write. `go-sql` fits the niche between "full codegen" and "pure
 reflection": explicit, compile-time-safe, nothing generated.
 
-### Query vs QueryAll
+### Choosing a query helper
 
-|                   | `Query[T]`                    | `QueryAll[T]`        |
-|-------------------|-------------------------------|----------------------|
-| Returns           | `seq.Seq[T]` (lazy)           | `[]T` (eager)        |
-| Row scan errors   | Silent (stop iteration)       | Propagated as `Err`  |
-| `rows.Err()`      | Not checked                   | Propagated as `Err`  |
-| Resource lifetime | Caller controls via iteration | Closed before return |
+| Helper | Success value | Late row errors | Cursor closes |
+| --- | --- | --- | --- |
+| `QueryEach[T]` | `int` count | Returned as `Err` | Before return |
+| `QueryAll[T]` | `[]T` | Returned as `Err` | Before return |
+| `Query[T]` | `seq.Seq[T]` | End the sequence silently | When iteration finishes or breaks |
 
-Use `QueryAll` when you need full error propagation. Use `Query` when you want
-to stream large result sets through a `seq` pipeline without materialising everything.
+Use `QueryEach` for large results where a partial read must be detectable.
+Use `QueryAll` to collect the full slice before acting on any row.
 
 ## Dependency graph
 
