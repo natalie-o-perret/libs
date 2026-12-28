@@ -1,0 +1,197 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 074d96d..2c6027b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -521,6 +521,7 @@ dependencies = [
+  "tempfile",
+  "tokio",
+  "tower-service",
++ "webpki-roots",
+  "windows-sys 0.59.0",
+ ]
+
+diff --git a/Cargo.toml b/Cargo.toml
+index f5fadf7..6b1d2d5 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -33,8 +33,7 @@ tokio = { version = "=1.45.0", default-features = false, features = ["rt", "net"
+ bytes = "=1.12.1"
+ tower-service = "=0.3.3"
+
+-[dev-dependencies]
+-# Exercise the production ring provider against a local TLS server.
++webpki-roots = "=1.0.8"
+ rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
+
+ # Keep freed small-allocation pages on the statically linked Linux hosts.
+diff --git a/src/lib.rs b/src/lib.rs
+index 7372677..6577eb5 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -35,6 +35,7 @@ mod unix_socket;
+ mod roc_platform_abi;
+ mod sqlite;
+ mod tcp;
++mod tls;
+ mod tty;
+
+ use crate::roc_platform_abi::*;
+diff --git a/src/listener.rs b/src/listener.rs
+index d664c4f..5b53294 100644
+--- a/src/listener.rs
++++ b/src/listener.rs
+@@ -5,6 +5,7 @@ use std::{io, mem::ManuallyDrop, net::TcpStream};
+
+ pub(crate) struct Listener {
+     socket: Option<socket2::Socket>,
++    tls: Option<std::sync::Arc<rustls::ServerConfig>>,
+ }
+
+ /// Why a listener operation produced no value.
+@@ -23,6 +24,10 @@ impl From<io::Error> for ListenerError {
+
+ fn listen(host: String, port: u16, timeout_nanos: u64) -> io::Result<Listener> {
+     let deadline = Deadline::after_nanos(timeout_nanos)?;
++    let (host, tls) = match host.strip_prefix("tls://") {
++        Some(name) => (name.to_owned(), Some(crate::tls::server()?)),
++        None => (host, None),
++    };
+     let addresses = crate::tcp::resolve_with_deadline(host, port, deadline)?;
+     let mut error = io::Error::from(io::ErrorKind::AddrNotAvailable);
+     for address in addresses {
+@@ -43,6 +48,7 @@ fn listen(host: String, port: u16, timeout_nanos: u64) -> io::Result<Listener> {
+             socket.set_nonblocking(true)?;
+             Ok(Listener {
+                 socket: Some(socket),
++                tls: tls.clone(),
+             })
+         })();
+         match result {
+@@ -184,7 +190,8 @@ pub extern "C" fn hosted_tcp_accept(
+     };
+     let listener = unsafe { resources::resource_ref::<Listener>(handle) };
+     let connection = listener.accept(wait_nanos).and_then(|stream| {
+-        crate::tcp::connection_result(Ok(stream), host).map_err(ListenerError::Io)
++        let tls = listener.tls.as_ref().map(crate::tls::accepted).transpose()?;
++        crate::tcp::connection_result(stream, tls, host).map_err(ListenerError::Io)
+     });
+     let result = match connection {
+         Ok(connection) => HostTcpAcceptResult {
+diff --git a/src/socket.rs b/src/socket.rs
+index b9091e6..ba279a2 100644
+--- a/src/socket.rs
++++ b/src/socket.rs
+@@ -191,6 +191,7 @@ impl From<io::Error> for ReadUntilError {
+ /// A connected socket and the bytes received from it but not yet returned.
+ pub(crate) struct BufferedSocket {
+     stream: socket2::Socket,
++    pub(crate) tls: Option<Box<rustls::Connection>>,
+     /// Received bytes. Those before `start` have been returned already.
+     buffer: Vec<u8>,
+     start: usize,
+@@ -204,6 +205,7 @@ impl BufferedSocket {
+         stream.set_nonblocking(true)?;
+         Ok(Self {
+             stream,
++            tls: None,
+             buffer: Vec::new(),
+             start: 0,
+             discarding: None,
+@@ -241,7 +243,18 @@ impl BufferedSocket {
+             .try_reserve(READ_CHUNK)
+             .map_err(|_| out_of_memory())?;
+         self.buffer.resize(filled + READ_CHUNK, 0);
+-        let result = loop {
++        let result = if let Some(tls) = self.tls.as_mut() {
++            crate::tls::read(tls, &self.stream, &mut self.buffer[filled..], deadline)
++        } else {
++            self.fill_plain(filled, deadline)
++        };
++        self.buffer
++            .truncate(filled + *result.as_ref().unwrap_or(&0));
++        result
++    }
++
++    fn fill_plain(&mut self, filled: usize, deadline: Deadline) -> io::Result<usize> {
++        loop {
+             if let Err(error) = deadline.remaining() {
+                 break Err(error);
+             }
+@@ -254,10 +267,7 @@ impl BufferedSocket {
+                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                 other => break other,
+             }
+-        };
+-        self.buffer
+-            .truncate(filled + *result.as_ref().unwrap_or(&0));
+-        result
++        }
+     }
+
+     /// Drop the tail of a record that exceeded the limit, through its
+@@ -402,6 +412,9 @@ impl BufferedSocket {
+     /// Write all of `bytes`. On failure any prefix may have been sent.
+     pub(crate) fn write(&mut self, bytes: &[u8], timeout_nanos: u64) -> io::Result<()> {
+         let deadline = Deadline::after_nanos(timeout_nanos)?;
++        if let Some(tls) = self.tls.as_mut() {
++            return crate::tls::write(tls, &self.stream, bytes, deadline);
++        }
+         let mut written = 0;
+         while written < bytes.len() {
+             deadline.remaining()?;
+@@ -418,3 +431,14 @@ impl BufferedSocket {
+         Ok(())
+     }
+ }
++
++impl Drop for BufferedSocket {
++    fn drop(&mut self) {
++        if let Some(tls) = self.tls.as_mut() {
++            if !tls.is_handshaking() {
++                tls.send_close_notify();
++                let _ = tls.write_tls(&mut self.stream);
++            }
++        }
++    }
++}
+diff --git a/src/tcp.rs b/src/tcp.rs
+index aaa4d52..f388cb6 100644
+--- a/src/tcp.rs
++++ b/src/tcp.rs
+@@ -101,10 +101,13 @@ fn bytes_ok(bytes: &[u8], roc_host: &RocHost) -> ManuallyDrop<RocListWith<u8, fa
+
+ /// The result of `Tcp.connect!` or of a successful accept.
+ pub(crate) fn connection_result(
+-    stream: io::Result<TcpStream>,
++    stream: TcpStream,
++    tls: Option<rustls::Connection>,
+     roc_host: &RocHost,
+ ) -> io::Result<*mut u64> {
+-    crate::resources::box_resource(Connection::new(stream?)?, roc_host)
++    let mut connection = Connection::new(stream)?;
++    connection.tls = tls.map(Box::new);
++    crate::resources::box_resource(connection, roc_host)
+ }
+
+ fn delimited_result(
+@@ -160,7 +163,19 @@ pub extern "C" fn hosted_tcp_connect(
+     let host_string = host.as_str().to_owned();
+     unsafe { host.decref(roc_host) };
+
+-    match connection_result(connect(host_string, port, timeout_nanos), roc_host) {
++    let open = || {
++        let deadline = Deadline::after_nanos(timeout_nanos)?;
++        let (name, mut tls) = match host_string.strip_prefix("tls://") {
++            Some(name) => (name.to_owned(), Some(crate::tls::client(name)?)),
++            None => (host_string, None),
++        };
++        let socket = socket2::Socket::from(connect(name, port, timeout_nanos)?);
++        if let Some(session) = tls.as_mut() {
++            crate::tls::flush(session, &socket, deadline)?;
++        }
++        connection_result(socket.into(), tls, roc_host)
++    };
++    match open() {
+         Ok(handle) => HostTcpConnectResult {
+             payload: HostTcpConnectResultPayload {
+                 ok: ManuallyDrop::new(handle),

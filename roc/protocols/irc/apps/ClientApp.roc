@@ -1,0 +1,68 @@
+import Device
+import Endpoint
+import pf.Monotonic
+import pf.Stdout
+import pf.Tcp
+import irc.Irc
+import Net
+import Interactive
+
+ClientApp :: [].{
+	run! : U16, Str, List(Str), Str => Try({}, _)
+	run! = |port, nick, commands, password| {
+		if port == 0 {
+			return Err(InvalidPort)
+		}
+		started = Irc.Client.start({ nick, user: Device.user!({})?, real_name: "roc-libs client" })?
+		connection = Endpoint.connect!(port)?
+		pass = Irc.format({ command: "PASS", params: [password], prefix: NoPrefix, tags: Dict.empty() })
+		_ = Net.write!(connection, started.send.prepend(pass))?
+		loop!(connection, started.state, commands, Monotonic.now!())
+	}
+}
+
+loop! : Tcp.Connection, Irc.Client.State, List(Str), Monotonic => Try({}, _)
+loop! = |connection, state, commands, since| {
+	if state.phase != Ready and since.elapsed!().to_millis() >= 10000 {
+		return Err(RegistrationTimeout)
+	}
+	match Net.read!(connection)? {
+		Ended => if (state.phase == Ready) Ok({}) else Err(RegistrationFailed)
+		Idle => loop!(connection, state, commands, since)
+		Line(line) => {
+			out = Irc.Client.receive(state, line)?
+			_ = Net.write!(connection, out.send)?
+			_ = Stdout.line!(Str.inspect(line))?
+			if out.state.phase == Closed {
+				return Err(ServerClosed)
+			}
+			if state.phase != Ready and out.state.phase == Ready {
+				match commands {
+					["--interactive"] => {
+						return Interactive.run!(connection, out.state, "#roc")
+					}
+					["--interactive", channel] => {
+						return Interactive.run!(connection, out.state, channel)
+					}
+					_ => {}
+				}
+				_ = send!(connection, out.state, commands)?
+				loop!(connection, out.state, [], since)
+			} else loop!(connection, out.state, commands, since)
+		}
+	}
+}
+
+send! : Tcp.Connection, Irc.Client.State, List(Str) => Try({}, _)
+send! = |connection, state, commands| match commands {
+	[] => Ok({})
+	[text, .. as rest] => {
+		msg = Irc.parse(text) ? |_| InvalidCommand
+		if msg.prefix != NoPrefix or !msg.tags.is_empty() {
+			return Err(InvalidCommand)
+		}
+		line = Irc.Client.send(state, msg.command, msg.params)?
+		_ = Net.write!(connection, [line])?
+		if (["QUIT", "LOGOUT"].contains(msg.command)) Ok({}) else send!(connection, state, rest)
+	}
+}
