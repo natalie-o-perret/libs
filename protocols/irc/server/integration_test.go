@@ -1,6 +1,9 @@
 package server_test
 
 import (
+	"bufio"
+	"io"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -293,4 +296,47 @@ func TestClientTagmsg(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for TAGMSG")
 	}
+}
+
+func TestISupportBatches(t *testing.T) {
+	conn, err := net.DialTimeout("tcp", startTestServer(t), 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err = conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(conn, "NICK visitor\r\nUSER guest 0 * :Guest\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	scan := bufio.NewScanner(conn)
+	seen := map[string]bool{}
+	for scan.Scan() {
+		fields := strings.Fields(scan.Text())
+		if len(fields) < 2 {
+			continue
+		}
+		if fields[1] == "251" {
+			if !seen["AWAYLEN=307"] || !seen["CHANNELLEN=64"] || !seen["MSGREFTYPES=timestamp,msgid"] {
+				t.Errorf("lost ISUPPORT tokens at batch boundary: %v", seen)
+			}
+			return
+		}
+		if fields[1] != "005" {
+			continue
+		}
+		list, ok := strings.CutSuffix(scan.Text(), " :are supported by this server")
+		values := strings.Fields(list)
+		if !ok || len(values) < 4 || len(values) > 16 {
+			t.Fatalf("malformed 005: %s", scan.Text())
+		}
+		for _, value := range values[3:] {
+			if seen[value] {
+				t.Fatalf("duplicate ISUPPORT token %q", value)
+			}
+			seen[value] = true
+		}
+	}
+	t.Fatalf("registration ended early: %v", scan.Err())
 }
