@@ -17,9 +17,11 @@ package bouncer
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/subtle"
 	"crypto/tls"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -31,6 +33,7 @@ import (
 	goclient "github.com/natalie-o-perret/go-libs/protocols/irc/client"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/client/sasl"
 	"github.com/natalie-o-perret/go-libs/protocols/irc/irc"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ---------------------------------------------------------------------------
@@ -62,6 +65,7 @@ type NetworkConfig struct {
 type HistoryConfig struct {
 	// Backend: "memory" or "sqlite"
 	Backend string
+	DSN     string
 	// Limit is the max messages per target.
 	Limit int
 }
@@ -106,8 +110,12 @@ type Network struct {
 	cfg     NetworkConfig
 	history history.Store
 	client  *goclient.Client
+	start   sync.Once
+	ready   chan struct{}
+	online  bool
 	state   *NetworkState
 
+	delivery    sync.Mutex // serialises the initial replay with upstream events
 	mu          sync.RWMutex
 	downstreams []*DownstreamSession
 }
@@ -115,6 +123,7 @@ type Network struct {
 func newNetwork(cfg NetworkConfig, hist history.Store) *Network {
 	return &Network{
 		cfg:     cfg,
+		ready:   make(chan struct{}),
 		history: hist,
 		state:   &NetworkState{Channels: make(map[string]*ChannelState), Queries: make(map[string]bool)},
 	}
@@ -150,10 +159,12 @@ func (n *Network) fanOut(msg *irc.Message) {
 }
 
 // connect dials the upstream server and starts the feed loop.
-func (n *Network) connect() {
+func (n *Network) connect() { n.start.Do(n.startUpstream) }
+
+func (n *Network) startUpstream() {
 	var tlsCfg *tls.Config
 	if n.cfg.TLS {
-		tlsCfg = &tls.Config{ServerName: strings.Split(n.cfg.Server, ":")[0]}
+		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
 
 	cfg := goclient.Config{
@@ -189,8 +200,20 @@ func (n *Network) connect() {
 		if len(msg.Params) > 0 {
 			n.state.Nick = msg.Params[0]
 		}
+		// Restore channels joined interactively as well as configured auto-joins.
+		channels := slices.Clone(n.cfg.Channels)
+		for name := range n.state.Channels {
+			if !slices.ContainsFunc(channels, func(ch string) bool { return strings.EqualFold(name, ch) }) {
+				channels = append(channels, name)
+			}
+		}
+		clear(n.state.Channels)
+		if !n.online {
+			n.online = true
+			close(n.ready)
+		}
 		n.mu.Unlock()
-		for _, ch := range n.cfg.Channels {
+		for _, ch := range channels {
 			_ = c.Sendf(irc.JOIN, ch)
 		}
 	})
@@ -200,15 +223,24 @@ func (n *Network) connect() {
 			if err := n.client.Connect(); err != nil {
 				slog.Error("bouncer upstream disconnected", "network", n.cfg.Name, "err", err)
 			}
-			time.Sleep(15 * time.Second)
+			n.mu.Lock()
+			if n.online {
+				n.ready = make(chan struct{})
+				n.online = false
+			}
+			n.mu.Unlock()
+			time.Sleep(cfg.ReconnectDelay)
 		}
 	}()
 }
 
 func (n *Network) handleUpstream(msg *irc.Message) {
+	n.delivery.Lock()
+	defer n.delivery.Unlock()
 	// Upstream capability state belongs to the bouncer connection. Downstream
 	// clients negotiate independently with the bouncer.
-	if msg.Command == irc.CAP {
+	switch msg.Command {
+	case irc.CAP, irc.PING, irc.PONG, irc.AUTHENTICATE, "001", "002", "003", "004", "375", "376", "422":
 		return
 	}
 	// Update state
@@ -223,7 +255,47 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 			n.state.Channels[ch].Members[msg.Prefix.Nick] = ""
 			n.mu.Unlock()
 		}
-	case irc.PART, irc.QUIT:
+	case irc.PART, irc.KICK:
+		if msg.Prefix != nil && len(msg.Params) > 0 {
+			nick := msg.Prefix.Nick
+			if msg.Command == irc.KICK {
+				nick = msg.Param(1)
+			}
+			channel := strings.ToLower(msg.Params[0])
+			n.mu.Lock()
+			if strings.EqualFold(nick, n.state.Nick) {
+				delete(n.state.Channels, channel)
+			} else if cs := n.state.Channels[channel]; cs != nil {
+				delete(cs.Members, nick)
+			}
+			n.mu.Unlock()
+		}
+	case "353":
+		if len(msg.Params) >= 4 {
+			n.mu.Lock()
+			if cs := n.state.Channels[strings.ToLower(msg.Params[2])]; cs != nil {
+				for _, member := range strings.Fields(msg.Params[3]) {
+					nick := strings.TrimLeft(member, "~&@%+")
+					if nick != "" {
+						cs.Members[nick] = strings.TrimSuffix(member, nick)
+					}
+				}
+			}
+			n.mu.Unlock()
+		}
+	case "332", irc.TOPIC:
+		i := 0
+		if msg.Command == "332" {
+			i = 1
+		}
+		if len(msg.Params) > i+1 {
+			n.mu.Lock()
+			if cs := n.state.Channels[strings.ToLower(msg.Params[i])]; cs != nil {
+				cs.Topic = msg.Params[i+1]
+			}
+			n.mu.Unlock()
+		}
+	case irc.QUIT:
 		if msg.Prefix != nil {
 			n.mu.Lock()
 			for _, cs := range n.state.Channels {
@@ -273,7 +345,9 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 						t = pt
 					}
 				}
-				n.history.Append(n.cfg.Name, target, t, msg) //nolint:errcheck
+				if err := n.history.Append(n.cfg.Name, target, t, msg); err != nil {
+					slog.Error("store history", "network", n.cfg.Name, "err", err)
+				}
 			}
 		}
 	}
@@ -287,6 +361,24 @@ func (n *Network) handleUpstream(msg *irc.Message) {
 		out.Tags["time"] = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 	n.fanOut(out)
+	// An attach may precede the auto-JOIN replies. Replay a channel only once
+	// the upstream has confirmed membership for the current identity.
+	if msg.Command == irc.JOIN && msg.Prefix != nil && msg.Param(0) != "" {
+		n.mu.RLock()
+		self := strings.EqualFold(msg.Prefix.Nick, n.state.Nick)
+		sessions := slices.Clone(n.downstreams)
+		n.mu.RUnlock()
+		if self {
+			for _, ds := range sessions {
+				ds.wmu.Lock()
+				automatic := !ds.caps[irc.CapChatHistory]
+				ds.wmu.Unlock()
+				if automatic {
+					ds.replayTarget(n, strings.ToLower(msg.Params[0]))
+				}
+			}
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +408,8 @@ func newDownstreamSession(conn net.Conn, b *Bouncer) *DownstreamSession {
 }
 
 func (ds *DownstreamSession) send(msg *irc.Message) {
+	ds.wmu.Lock()
+	defer ds.wmu.Unlock()
 	if msg.Command == irc.TAGMSG && !ds.caps[irc.CapMessageTags] {
 		return
 	}
@@ -348,8 +442,6 @@ func (ds *DownstreamSession) send(msg *irc.Message) {
 			return
 		}
 	}
-	ds.wmu.Lock()
-	defer ds.wmu.Unlock()
 	out := msg
 	if len(msg.Tags) > 0 {
 		out = msg.Clone()
@@ -377,8 +469,10 @@ func (ds *DownstreamSession) send(msg *irc.Message) {
 		out.Params = out.Params[:1]
 	}
 	line := out.String() + "\r\n"
-	_, _ = ds.writer.WriteString(line)
-	_ = ds.writer.Flush()
+	_ = ds.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	if _, err := ds.writer.WriteString(line); err != nil || ds.writer.Flush() != nil {
+		_ = ds.conn.Close()
+	}
 }
 
 func (ds *DownstreamSession) sendNumeric(n irc.Numeric, params ...string) {
@@ -387,7 +481,7 @@ func (ds *DownstreamSession) sendNumeric(n irc.Numeric, params ...string) {
 		nick = "*"
 	}
 	ds.send(&irc.Message{
-		Prefix:  &irc.Prefix{Nick: ds.bouncer.cfg.Listen},
+		Prefix:  &irc.Prefix{Nick: "bouncer"},
 		Command: n.String(),
 		Params:  append([]string{nick}, params...),
 	})
@@ -406,7 +500,7 @@ func (ds *DownstreamSession) run() {
 
 	// Registration phase
 	var passUser, passNetwork, passPass string
-	var nick, user, realname string
+	var nick, user string
 	var registered bool
 	caps := make(map[string]bool)
 	capDone := true
@@ -437,7 +531,6 @@ func (ds *DownstreamSession) run() {
 		case irc.USER:
 			if len(msg.Params) >= 4 {
 				user = msg.Params[0]
-				realname = msg.Params[3]
 			}
 		}
 
@@ -462,6 +555,21 @@ func (ds *DownstreamSession) run() {
 				return
 			}
 
+			n.connect()
+			n.mu.RLock()
+			ready := n.ready
+			n.mu.RUnlock()
+			select {
+			case <-ready:
+			case <-time.After(30 * time.Second):
+				ds.send(&irc.Message{Command: irc.ERROR, Params: []string{"Upstream unavailable"}})
+				return
+			}
+			n.delivery.Lock()
+			n.mu.RLock()
+			nick = n.state.Nick
+			n.mu.RUnlock()
+			netName = n.cfg.Name
 			ds.nick = nick
 			ds.user = user
 			ds.caps = caps
@@ -491,6 +599,7 @@ func (ds *DownstreamSession) run() {
 
 			// Replay channel state + recent history
 			ds.replayState(n)
+			n.delivery.Unlock()
 
 			break
 		}
@@ -504,9 +613,6 @@ func (ds *DownstreamSession) run() {
 	}
 
 	// Proxy loop: forward downstream messages to upstream
-	_ = realname
-	_ = passUser
-	_ = passPass
 
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -520,7 +626,21 @@ func (ds *DownstreamSession) run() {
 		}
 		if msg.Command == irc.CAP {
 			done := true
-			ds.handleCAP(msg, ds.caps, &done)
+			updated := maps.Clone(ds.caps)
+			ds.handleCAP(msg, updated, &done)
+			ds.wmu.Lock()
+			ds.caps = updated
+			ds.wmu.Unlock()
+			continue
+		}
+		switch msg.Command {
+		case irc.QUIT:
+			// Detach only this device. The upstream session must survive.
+			return
+		case irc.PING:
+			ds.send(&irc.Message{Command: irc.PONG, Params: msg.Params})
+			continue
+		case irc.PONG, irc.USER, irc.PASS, irc.AUTHENTICATE:
 			continue
 		}
 		if msg.Command == irc.CHATHISTORY {
@@ -528,7 +648,15 @@ func (ds *DownstreamSession) run() {
 			continue
 		}
 		if ds.network != nil && ds.network.client != nil {
+			ds.network.mu.RLock()
+			online := ds.network.online
+			ds.network.mu.RUnlock()
+			if !online {
+				ds.send(&irc.Message{Command: irc.NOTICE, Params: []string{ds.nick, "Upstream offline, message not sent"}})
+				continue
+			}
 			upstream := msg.Clone()
+			upstream.Prefix = nil
 			upstream.Tags = make(irc.Tags)
 			if ds.caps[irc.CapMessageTags] {
 				for tag, value := range msg.Tags {
@@ -537,7 +665,9 @@ func (ds *DownstreamSession) run() {
 					}
 				}
 			}
-			_ = ds.network.client.Send(upstream)
+			if err := ds.network.client.Send(upstream); err != nil {
+				ds.send(&irc.Message{Command: irc.NOTICE, Params: []string{ds.nick, "Upstream write failed"}})
+			}
 		}
 	}
 }
@@ -796,9 +926,12 @@ func (ds *DownstreamSession) sendHistoryBatch(batchType, target string, entries 
 
 func (ds *DownstreamSession) replayState(n *Network) {
 	n.mu.RLock()
+	queries := slices.Sorted(maps.Keys(n.state.Queries))
 	channels := make(map[string]*ChannelState, len(n.state.Channels))
 	for k, v := range n.state.Channels {
-		channels[k] = v
+		snapshot := *v
+		snapshot.Members = maps.Clone(v.Members)
+		channels[k] = &snapshot
 	}
 	n.mu.RUnlock()
 
@@ -819,26 +952,37 @@ func (ds *DownstreamSession) replayState(n *Network) {
 
 		// Names
 		var names []string
-		cs2 := cs
-		for nick, prefix := range cs2.Members {
+		for nick, prefix := range cs.Members {
 			names = append(names, prefix+nick)
 		}
+		slices.Sort(names)
 		if len(names) > 0 {
 			ds.sendNumeric(irc.RPL_NAMREPLY, "=", chanName, strings.Join(names, " "))
 		}
 		ds.sendNumeric(irc.RPL_ENDOFNAMES, chanName, "End of /NAMES list")
 
-		if ds.caps[irc.CapChatHistory] {
-			continue
+		if !ds.caps[irc.CapChatHistory] {
+			ds.replayTarget(n, chanName)
 		}
-		// History replay for clients without CHATHISTORY support.
-		stored, _ := n.history.Query(n.cfg.Name, chanName, history.Query{Limit: chatHistoryLimit})
-		entries := make([]irc.ChatHistoryEntry, len(stored))
-		for i, entry := range stored {
-			entries[i] = irc.ChatHistoryEntry{Time: entry.Time, Msg: entry.Msg}
-		}
-		ds.sendHistory(chanName, entries, true)
 	}
+	if !ds.caps[irc.CapChatHistory] {
+		for _, name := range queries {
+			ds.replayTarget(n, name)
+		}
+	}
+}
+
+func (ds *DownstreamSession) replayTarget(n *Network, target string) {
+	stored, err := n.history.Query(n.cfg.Name, target, history.Query{Limit: chatHistoryLimit})
+	if err != nil {
+		slog.Error("replay history", "network", n.cfg.Name, "err", err)
+		return
+	}
+	entries := make([]irc.ChatHistoryEntry, len(stored))
+	for i, entry := range stored {
+		entries[i] = irc.ChatHistoryEntry{Time: entry.Time, Msg: entry.Msg}
+	}
+	ds.sendHistory(target, entries, true)
 }
 
 // ---------------------------------------------------------------------------
@@ -851,6 +995,7 @@ type Bouncer struct {
 	networks map[string]*Network // name -> Network
 	mu       sync.RWMutex
 	log      *slog.Logger
+	initErr  error
 }
 
 // New creates a new Bouncer.
@@ -861,12 +1006,36 @@ func New(cfg Config) *Bouncer {
 		log:      slog.Default(),
 	}
 
-	hist := history.NewMemoryStore(cfg.History.Limit)
+	var hist history.Store
+	switch cfg.History.Backend {
+	case "", "memory":
+		hist = history.NewMemoryStore(cfg.History.Limit)
+	case "sqlite":
+		hist, b.initErr = history.NewSQLiteStore(cfg.History.DSN, cfg.History.Limit)
+	default:
+		b.initErr = fmt.Errorf("unknown history backend %q", cfg.History.Backend)
+	}
+	if b.initErr != nil {
+		return b
+	}
 
 	for _, ncfg := range cfg.Networks {
 		n := newNetwork(ncfg, hist)
+		if store, ok := hist.(*history.SQLiteStore); ok {
+			targets, err := store.PrivateTargets(ncfg.Name)
+			if err != nil {
+				b.initErr = err
+				_ = store.Close()
+				return b
+			}
+			for _, target := range targets {
+				n.state.Queries[target] = true
+			}
+		}
 		b.networks[strings.ToLower(ncfg.Name)] = n
-		if ncfg.AutoConnect {
+	}
+	for _, n := range b.networks {
+		if n.cfg.AutoConnect {
 			n.connect()
 		}
 	}
@@ -875,6 +1044,12 @@ func New(cfg Config) *Bouncer {
 
 // ListenAndServe starts the bouncer listeners.
 func (b *Bouncer) ListenAndServe() error {
+	if b.initErr != nil {
+		return b.initErr
+	}
+	if b.cfg.TLSListen != "" && b.cfg.TLSConfig == nil {
+		return fmt.Errorf("TLS listener requires TLS configuration")
+	}
 	errCh := make(chan error, 2)
 
 	ln, err := net.Listen("tcp", b.cfg.Listen)
@@ -915,7 +1090,13 @@ func (b *Bouncer) authenticate(username, password string) bool {
 		if !strings.EqualFold(u.Name, username) {
 			continue
 		}
-		return u.Password == password
+		if username == "" || password == "" {
+			return false
+		}
+		if strings.HasPrefix(u.Password, "$2") {
+			return bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(password)) == nil
+		}
+		return subtle.ConstantTimeCompare([]byte(u.Password), []byte(password)) == 1
 	}
 	return false
 }
@@ -929,29 +1110,16 @@ func (b *Bouncer) getNetwork(user, netName string) (*Network, bool) {
 		return n, ok
 	}
 	// return first network
-	for _, n := range b.networks {
-		return n, true
+	if len(b.cfg.Networks) > 0 {
+		n, ok := b.networks[strings.ToLower(b.cfg.Networks[0].Name)]
+		return n, ok
 	}
 	return nil, false
 }
 
 // parseBouncerPass parses "user/network:password" or "user:password".
 func parseBouncerPass(pass string) (user, network, password string) {
-	// Try user/network:password
-	if i := strings.Index(pass, "/"); i >= 0 {
-		if j := strings.Index(pass[i+1:], ":"); j >= 0 {
-			user = pass[:i]
-			network = pass[i+1 : i+1+j]
-			password = pass[i+1+j+1:]
-			return
-		}
-	}
-	// Try user:password
-	if i := strings.Index(pass, ":"); i >= 0 {
-		user = pass[:i]
-		password = pass[i+1:]
-		return
-	}
-	user = pass
+	identity, password, _ := strings.Cut(pass, ":")
+	user, network, _ = strings.Cut(identity, "/")
 	return
 }

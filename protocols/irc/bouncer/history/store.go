@@ -85,7 +85,10 @@ func (m *MemoryStore) Query(network, target string, q Query) ([]*Entry, error) {
 	k := m.key(network, target)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	all := m.buf(k).Slice()
+	return filter(m.buf(k).Slice(), q), nil
+}
+
+func filter(all []*Entry, q Query) []*Entry {
 
 	limit := q.Limit
 	if limit <= 0 {
@@ -119,7 +122,7 @@ func (m *MemoryStore) Query(network, target string, q Query) ([]*Entry, error) {
 		result = result[len(result)-limit:]
 	}
 
-	return result, nil
+	return result
 }
 
 // Close is a no-op for the memory store.

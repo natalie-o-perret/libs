@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +62,7 @@ func (s *session) reply(r ftp.Reply) error {
 }
 
 func (s *session) serve() error {
+	defer s.closePassive()
 	for {
 		_ = s.conn.SetReadDeadline(time.Now().Add(s.srv.cfg.ReadTimeout))
 		line, err := s.br.ReadString('\n')
@@ -91,11 +93,18 @@ func (s *session) serve() error {
 var errQuit = errors.New("quit")
 
 func (s *session) dispatch(c ftp.Command) error {
+	if _, secure := s.conn.(*tls.Conn); s.srv.cfg.ExplicitTLS && !secure && (c.Name == ftp.CmdUSER || c.Name == ftp.CmdPASS) {
+		return s.reply(ftp.NewReply(534, "AUTH TLS required before login"))
+	}
 	if !s.loggedIn() && c.Name != ftp.CmdUSER && c.Name != ftp.CmdPASS &&
 		c.Name != ftp.CmdQUIT && c.Name != ftp.CmdAUTH && c.Name != ftp.CmdFEAT &&
 		c.Name != ftp.CmdNOOP && c.Name != ftp.CmdHELP && c.Name != ftp.CmdSYST &&
 		c.Name != ftp.CmdPBSZ && c.Name != ftp.CmdPROT && c.Name != ftp.CmdCCC {
 		return fmt.Errorf("please log in")
+	}
+	switch c.Name {
+	case ftp.CmdPASV, ftp.CmdEPSV, ftp.CmdPORT, ftp.CmdEPRT:
+		s.closePassive()
 	}
 	switch c.Name {
 	case ftp.CmdUSER:
@@ -262,17 +271,28 @@ func (s *session) eprt(arg string) error {
 	return s.reply(ftp.NewReply(200, "EPRT command successful"))
 }
 
+func (s *session) closePassive() {
+	if s.passive != nil && s.passive.ln != nil {
+		_ = s.passive.ln.Close()
+	}
+	s.passive = nil
+}
+
 func (s *session) openPassive() (net.Listener, error) {
+	host, _, err := net.SplitHostPort(s.conn.LocalAddr().String())
+	if err != nil {
+		return nil, err
+	}
 	if s.srv.cfg.PassivePortRange.End > 0 {
 		for port := s.srv.cfg.PassivePortRange.Start; port <= s.srv.cfg.PassivePortRange.End; port++ {
-			ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
+			ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 			if err == nil {
 				return ln, nil
 			}
 		}
 		return nil, fmt.Errorf("no passive port available")
 	}
-	return net.Listen("tcp", "0.0.0.0:0")
+	return net.Listen("tcp", net.JoinHostPort(host, "0"))
 }
 
 func (s *session) list(arg string) error {
@@ -293,11 +313,13 @@ func (s *session) list(arg string) error {
 		return s.reply(ftp.NewReply(ftp.CodeCantOpenData, err.Error()))
 	}
 	defer func() { _ = conn.Close() }()
-	if err := s.reply(ftp.NewReply(ftp.CodeDataOpen, "Opening data connection")); err != nil {
-		return err
+	if err := s.startTransfer(conn); err != nil {
+		return s.reply(ftp.NewReply(ftp.CodeConnClosed, "Cannot start data transfer"))
 	}
 	for _, e := range entries {
-		_, _ = io.WriteString(conn, formatListEntry(e)+"\r\n")
+		if _, err := io.WriteString(conn, formatListEntry(e)+"\r\n"); err != nil {
+			return s.reply(ftp.NewReply(ftp.CodeConnClosed, err.Error()))
+		}
 	}
 	return s.reply(ftp.NewReply(ftp.CodeDataClose, "Transfer complete"))
 }
@@ -312,8 +334,8 @@ func (s *session) retr(arg string) error {
 		return s.reply(ftp.NewReply(ftp.CodeCantOpenData, err.Error()))
 	}
 	defer func() { _ = conn.Close() }()
-	if err := s.reply(ftp.NewReply(ftp.CodeDataOpen, "Opening data connection")); err != nil {
-		return err
+	if err := s.startTransfer(conn); err != nil {
+		return s.reply(ftp.NewReply(ftp.CodeConnClosed, "Cannot start data transfer"))
 	}
 	if err := s.srv.cfg.Filesystem.SendFile(s.auth, target, conn, s.rest); err != nil {
 		_ = s.reply(ftp.NewReply(ftp.CodeConnClosed, err.Error()))
@@ -332,8 +354,8 @@ func (s *session) stor(arg string) error {
 		return s.reply(ftp.NewReply(ftp.CodeCantOpenData, err.Error()))
 	}
 	defer func() { _ = conn.Close() }()
-	if err := s.reply(ftp.NewReply(ftp.CodeDataOpen, "Opening data connection")); err != nil {
-		return err
+	if err := s.startTransfer(conn); err != nil {
+		return s.reply(ftp.NewReply(ftp.CodeConnClosed, "Cannot start data transfer"))
 	}
 	if err := s.srv.cfg.Filesystem.RecvFile(s.auth, target, conn); err != nil {
 		_ = s.reply(ftp.NewReply(ftp.CodeStorageExceeded, err.Error()))
@@ -352,8 +374,8 @@ func (s *session) appe(arg string) error {
 		return s.reply(ftp.NewReply(ftp.CodeCantOpenData, err.Error()))
 	}
 	defer func() { _ = conn.Close() }()
-	if err := s.reply(ftp.NewReply(ftp.CodeDataOpen, "Opening data connection")); err != nil {
-		return err
+	if err := s.startTransfer(conn); err != nil {
+		return s.reply(ftp.NewReply(ftp.CodeConnClosed, "Cannot start data transfer"))
 	}
 	if err := s.srv.cfg.Filesystem.AppendFile(s.auth, target, conn); err != nil {
 		_ = s.reply(ftp.NewReply(ftp.CodeStorageExceeded, err.Error()))
@@ -452,8 +474,22 @@ func (s *session) mdtm(arg string) error {
 	return s.reply(ftp.NewReply(ftp.CodeFileStatus, st.ModTime.UTC().Format("20060102150405")))
 }
 
-func (s *session) auth2(_ string) error {
-	return s.reply(ftp.NewReply(ftp.CodeCommandNotImpl, "AUTH not supported on this server"))
+func (s *session) auth2(mechanism string) error {
+	if _, secure := s.conn.(*tls.Conn); secure || !s.srv.cfg.ExplicitTLS || !strings.EqualFold(mechanism, "TLS") {
+		return s.reply(ftp.NewReply(ftp.CodeCommandNotImpl, "AUTH mechanism unavailable"))
+	}
+	if err := s.reply(ftp.NewReply(ftp.CodeServiceReadyTLS, "Begin TLS")); err != nil {
+		return err
+	}
+	conn := tls.Server(s.conn, s.srv.cfg.TLS)
+	if err := conn.Handshake(); err != nil {
+		_ = conn.Close()
+		return errQuit
+	}
+	s.conn = conn
+	s.br.Reset(conn)
+	s.bw.Reset(conn)
+	return nil
 }
 
 func (s *session) prot(arg string) error {
@@ -461,6 +497,9 @@ func (s *session) prot(arg string) error {
 	case "C":
 		s.dataTLS = false
 	case "P":
+		if _, ok := s.conn.(*tls.Conn); !ok || s.srv.cfg.TLS == nil {
+			return s.reply(ftp.NewReply(536, "TLS control connection required"))
+		}
 		s.dataTLS = true
 	default:
 		return s.reply(ftp.NewReply(ftp.CodeSyntaxError, "Bad PROT"))
@@ -468,21 +507,47 @@ func (s *session) prot(arg string) error {
 	return s.reply(ftp.NewReply(200, "PROT "+strings.ToUpper(arg)))
 }
 
+// Start TLS after 150, even when the file or directory is empty.
+func (s *session) startTransfer(conn net.Conn) error {
+	if err := s.reply(ftp.NewReply(ftp.CodeDataOpen, "Opening data connection")); err != nil {
+		return err
+	}
+	if secure, ok := conn.(*tls.Conn); ok {
+		if err := conn.SetDeadline(time.Now().Add(s.srv.cfg.ReadTimeout)); err != nil {
+			return err
+		}
+		defer func() { _ = conn.SetDeadline(time.Time{}) }()
+		return secure.Handshake()
+	}
+	return nil
+}
+
 func (s *session) acceptData() (net.Conn, error) {
 	if s.passive == nil {
 		return nil, fmt.Errorf("no data channel set up")
 	}
-	if s.passive.ln != nil {
-		conn, err := s.passive.ln.Accept()
-		s.passive = nil
-		return conn, err
+	defer s.closePassive()
+	var conn net.Conn
+	var err error
+	switch {
+	case s.passive.ln != nil:
+		if ln, ok := s.passive.ln.(*net.TCPListener); ok {
+			_ = ln.SetDeadline(time.Now().Add(s.srv.cfg.ReadTimeout))
+		}
+		conn, err = s.passive.ln.Accept()
+	case s.passive.remote != "":
+		conn, err = net.DialTimeout("tcp", s.passive.remote, s.srv.cfg.ReadTimeout)
+	default:
+		return nil, fmt.Errorf("no data channel")
 	}
-	if s.passive.remote != "" {
-		conn, err := net.Dial("tcp", s.passive.remote)
-		s.passive = nil
-		return conn, err
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("no data channel")
+	if s.dataTLS {
+		// Defer the handshake until after the preliminary transfer reply.
+		conn = tls.Server(conn, s.srv.cfg.TLS)
+	}
+	return conn, nil
 }
 
 type passiveListener struct {

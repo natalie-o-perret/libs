@@ -55,6 +55,7 @@ type Session struct {
 	asyncWrite bool
 
 	// Registration fields
+	passwordOK bool
 	nick       string
 	user       string
 	host       string
@@ -1027,7 +1028,7 @@ func (srv *Server) handleSession(s *Session) {
 }
 
 func (srv *Server) removeSession(s *Session) {
-	if s.nick != "" {
+	if s.state == StateRegistered && s.nick != "" {
 		// Record in whowas
 		srv.whowasMu.Lock()
 		_, host := s.identity()

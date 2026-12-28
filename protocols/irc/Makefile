@@ -1,4 +1,4 @@
-.PHONY: build test vet lint clean ircd ircb ircx
+.PHONY: build test vet lint clean ircd ircb irc ircx bins
 
 # Build all binaries
 build:
@@ -14,7 +14,10 @@ ircb:
 ircx:
 	go build -o bin/ircx ./cmd/ircx
 
-bins: ircd ircb ircx
+irc:
+	go build -o bin/irc ./cmd/irc
+
+bins: ircd ircb irc ircx
 
 # Run tests
 test:

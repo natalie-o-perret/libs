@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	posixpath "path"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,6 +91,13 @@ func (s *Server) Serve(ch io.ReadWriteCloser) error {
 		drained = map[FileHandle]bool{}
 		nextID  uint32
 	)
+	defer func() {
+		for _, h := range handles {
+			if !strings.HasPrefix(string(h), "dir:") {
+				_ = s.backend.Close(h)
+			}
+		}
+	}()
 	newHandle := func(real FileHandle) FileHandle {
 		mu.Lock()
 		defer mu.Unlock()
@@ -164,8 +173,13 @@ func (s *Server) Serve(ch io.ReadWriteCloser) error {
 				_ = s.sendStatus(ch, id, sftp.StatusFailure, err)
 				continue
 			}
-			_ = s.backend.Close(real)
 			drop(FileHandle(h))
+			if !strings.HasPrefix(string(real), "dir:") {
+				if err := s.backend.Close(real); err != nil {
+					_ = s.sendStatus(ch, id, mapErr(err), err)
+					continue
+				}
+			}
 			_ = s.sendStatus(ch, id, sftp.StatusOK, "")
 		case sftp.TypeRead:
 			h, off, err := sftp.ReadString(rest, 0)
@@ -185,7 +199,8 @@ func (s *Server) Serve(ch io.ReadWriteCloser) error {
 				_ = s.sendStatus(ch, id, sftp.StatusFailure, err)
 				continue
 			}
-			buf := make([]byte, size)
+			// A partial DATA reply is legal. Keep each block bounded.
+			buf := make([]byte, min(size, 32<<10))
 			n, err := s.backend.Read(real, offset, buf)
 			if err == io.EOF {
 				_ = s.sendStatus(ch, id, sftp.StatusEOF, "")
@@ -245,6 +260,21 @@ func (s *Server) Serve(ch io.ReadWriteCloser) error {
 				continue
 			}
 			_ = s.sendAttrs(ch, id, st)
+		case sftp.TypeRealpath:
+			name, end, err := sftp.ReadString(rest, 0)
+			if err != nil || end != len(rest) {
+				_ = s.sendStatus(ch, id, sftp.StatusBadMessage, "invalid REALPATH")
+				continue
+			}
+			name = posixpath.Clean("/" + name)
+			payload := sftp.AppendUint32(nil, uint32(id))
+			payload = sftp.AppendUint32(payload, 1)
+			payload = sftp.AppendString(payload, name)
+			payload = sftp.AppendString(payload, name)
+			payload = sftp.AppendUint32(payload, 0)
+			if err := sftp.WritePacket(ch, sftp.TypeName, payload); err != nil {
+				return err
+			}
 		case sftp.TypeOpendir:
 			path, _, err := sftp.ReadString(rest, 0)
 			if err != nil {
@@ -276,23 +306,35 @@ func (s *Server) Serve(ch io.ReadWriteCloser) error {
 				_ = s.sendStatus(ch, id, sftp.StatusFailure, err)
 				continue
 			}
-			path := string(real)[4:] // strip "dir:" prefix
+			path, isDir := strings.CutPrefix(string(real), "dir:")
+			if !isDir {
+				_ = s.sendStatus(ch, id, sftp.StatusFailure, "not a directory handle")
+				continue
+			}
 			entries, err := s.backend.Readdir(path)
 			if err != nil {
 				_ = s.sendStatus(ch, id, mapErr(err), err.Error())
 				continue
 			}
+			if len(entries) == 0 {
+				markDrained(FileHandle(h))
+				_ = s.sendStatus(ch, id, sftp.StatusEOF, "")
+				continue
+			}
 			payload := sftp.AppendUint32(nil, uint32(id))
+			payload = sftp.AppendUint32(payload, uint32(len(entries)))
 			for _, e := range entries {
 				payload = sftp.AppendString(payload, e.Name)
-				payload = sftp.AppendString(payload, "")
+				payload = sftp.AppendString(payload, e.Name) // printable v3 longname
 				a := sftp.FileAttr{Size: e.Size, UID: e.UID, GID: e.GID, Mode: e.Mode}
 				if e.Mtime != 0 {
 					a.Mtime = time.Unix(e.Mtime, 0)
 				}
 				payload = append(payload, a.Encode()...)
 			}
-			_ = sftp.WritePacket(ch, sftp.TypeName, payload)
+			if err := sftp.WritePacket(ch, sftp.TypeName, payload); err != nil {
+				return err
+			}
 			markDrained(FileHandle(h))
 		case sftp.TypeMkdir:
 			path, _, err := sftp.ReadString(rest, 0)

@@ -3,6 +3,7 @@ package client
 import (
 	"bufio"
 	"crypto/tls"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -311,10 +312,15 @@ func (c *Client) AuthTLS(mech string) error {
 	if cfg == nil {
 		cfg = &tls.Config{ServerName: c.host}
 	}
+	if cfg.ServerName == "" {
+		cfg = cfg.Clone()
+		cfg.ServerName = c.host
+	}
 	tlsConn := tls.Client(c.ctrl, cfg)
 	if err := tlsConn.Handshake(); err != nil {
 		return err
 	}
+	c.cfg.TLSConfig = cfg
 	c.ctrl = tlsConn
 	c.r = ftp.NewReplyScanner(tlsConn)
 	c.w = bufio.NewWriter(tlsConn)
@@ -324,6 +330,11 @@ func (c *Client) AuthTLS(mech string) error {
 // Prot sets the data channel protection level. "P" means private
 // (TLS), "C" means clear.
 func (c *Client) Prot(level string) error {
+	if strings.EqualFold(level, "P") {
+		if _, ok := c.ctrl.(*tls.Conn); !ok {
+			return fmt.Errorf("ftp: PROT P requires a TLS control connection")
+		}
+	}
 	reply, err := c.Do(ftp.CmdPROT, level)
 	if err != nil {
 		return err
@@ -331,6 +342,7 @@ func (c *Client) Prot(level string) error {
 	if !reply.Positive() {
 		return reply
 	}
+	c.dataTLS = strings.EqualFold(level, "P")
 	return nil
 }
 

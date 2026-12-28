@@ -189,7 +189,11 @@ func (c *Client) Send(msg *irc.Message) error {
 	if c.writer == nil {
 		return fmt.Errorf("client: not connected")
 	}
-	line := msg.String() + "\r\n"
+	line := msg.String()
+	if strings.ContainsAny(line, "\x00\r\n") || irc.InputTooLong(line) {
+		return fmt.Errorf("client: invalid IRC line")
+	}
+	line += "\r\n"
 	if _, err := c.writer.WriteString(line); err != nil {
 		return err
 	}
@@ -229,7 +233,15 @@ func (c *Client) Connect() error {
 		return fmt.Errorf("client: connect %s: %w", c.cfg.Addr, err)
 	}
 
+	defer func() {
+		_ = conn.Close()
+		c.mu.Lock()
+		c.conn = nil
+		c.writer = nil
+		c.mu.Unlock()
+	}()
 	c.mu.Lock()
+	c.nick = c.cfg.Nick
 	c.conn = conn
 	c.writer = bufio.NewWriter(conn)
 	c.capState = newCAPState()
@@ -247,10 +259,16 @@ func (c *Client) Connect() error {
 	}
 
 	if c.cfg.Password != "" {
-		_ = c.Sendf(irc.PASS, c.cfg.Password)
+		if err := c.Sendf(irc.PASS, c.cfg.Password); err != nil {
+			return err
+		}
 	}
-	_ = c.Sendf(irc.NICK, c.cfg.Nick)
-	_ = c.Sendf(irc.USER, c.cfg.User, "0", "*", c.cfg.RealName)
+	if err := c.Sendf(irc.NICK, c.cfg.Nick); err != nil {
+		return err
+	}
+	if err := c.Sendf(irc.USER, c.cfg.User, "0", "*", c.cfg.RealName); err != nil {
+		return err
+	}
 
 	return c.readLoop(conn)
 }
@@ -329,7 +347,12 @@ func (c *Client) handleNickChange(_ *Client, msg *irc.Message) {
 
 func (c *Client) handleNickInUse(_ *Client, _ *irc.Message) {
 	c.mu.Lock()
-	newNick := c.nick + "_"
+	if c.loggedIn {
+		c.mu.Unlock()
+		return
+	}
+	c.nick += "_"
+	newNick := c.nick
 	c.mu.Unlock()
 	_ = c.Sendf(irc.NICK, newNick)
 }

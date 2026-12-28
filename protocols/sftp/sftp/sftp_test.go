@@ -3,6 +3,7 @@ package sftp
 import (
 	"bytes"
 	"testing"
+	"time"
 )
 
 func TestPacketRoundtrip(t *testing.T) {
@@ -57,5 +58,41 @@ func TestFileAttrRoundtrip(t *testing.T) {
 	}
 	if got.Size != a.Size || got.UID != a.UID || got.GID != a.GID || got.Mode != a.Mode {
 		t.Fatalf("got %+v want %+v", got, a)
+	}
+}
+
+func TestTimestampPair(t *testing.T) {
+	for _, attr := range []FileAttr{{Atime: time.Unix(1, 0)}, {Mtime: time.Unix(1, 0)}} {
+		wire := attr.Encode()
+		expected := []byte{0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0, 1}
+		if !bytes.Equal(wire, expected) {
+			t.Fatalf("got %x, want %x", wire, expected)
+		}
+	}
+	wire := []byte{0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0, 2}
+	attr, n, err := DecodeAttrs(wire, 0)
+	if err != nil || n != 12 || attr.Atime.Unix() != 1 || attr.Mtime.Unix() != 2 || !bytes.Equal(attr.Encode(), wire) {
+		t.Fatalf("bad pair: %+v, read %d, err=%v", attr, n, err)
+	}
+	if _, _, err := DecodeAttrs(wire[:8], 0); err == nil {
+		t.Fatal("accepted truncated pair")
+	}
+	if _, _, err := DecodeAttrs([]byte{0, 0, 0, 16}, 0); err == nil {
+		t.Fatal("accepted non-v3 flags")
+	}
+}
+
+func TestAttributeExtensions(t *testing.T) {
+	wire := AppendUint32(nil, attrExtended)
+	wire = AppendUint32(wire, 1)
+	wire = AppendString(wire, "label")
+	wire = AppendString(wire, "payload")
+	if _, end, err := DecodeAttrs(append(wire, 1), 0); err != nil || end != len(wire) {
+		t.Fatalf("end=%d err=%v", end, err)
+	}
+	for i := range wire {
+		if _, _, err := DecodeAttrs(wire[:i], 0); err == nil {
+			t.Fatalf("accepted %d bytes", i)
+		}
 	}
 }
