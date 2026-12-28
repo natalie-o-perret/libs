@@ -1,8 +1,7 @@
 // Example: openapi/gin - openapi.Router wrapped inside a gin engine.
 //
-// gin.WrapH converts the openapi.Router (http.Handler) into a gin HandlerFunc.
-// A catch-all route forwards every request to the openapi.Router, which
-// internally dispatches via its own stdlib mux and sets path values itself.
+// gin.WrapH adapts a standard HTTP handler to Gin. The mux serves the
+// documentation and forwards API requests to the OpenAPI router.
 //
 // Run from this directory:
 //
@@ -81,7 +80,7 @@ func deleteTask(_ *http.Request, in *TaskIDParam) error {
 	return openapi.ErrNotFound("task not found")
 }
 
-func main() {
+func newRouter() (*gin.Engine, error) {
 	api := openapi.New(
 		openapi.Info{Title: "Tasks API (gin)", Version: "1.0.0"},
 		openapi.WithServer("http://localhost:9093", "Local"),
@@ -98,18 +97,26 @@ func main() {
 
 	ui, err := scalar.New(scalar.WithSpecURL("/openapi.json"))
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
-	// gin engine with standard middleware.
-	// gin.WrapH converts http.Handler to gin.HandlerFunc.
-	// The openapi.Router internal stdlib mux handles dispatch and path params.
+	// Gin's root wildcard would conflict with separate GET routes for the UI.
+	// Mount one handler so docs and API routes share the same Gin middleware.
+	mux := http.NewServeMux()
+	mux.Handle("GET /docs", ui)
+	mux.Handle("GET /scalar.js", ui)
+	mux.Handle("/", api)
+
 	g := gin.Default()
+	g.Any("/*path", gin.WrapH(mux))
+	return g, nil
+}
 
-	g.GET("/docs", gin.WrapH(ui))
-	g.GET("/scalar.js", gin.WrapH(ui))
-	g.Any("/*path", gin.WrapH(api))
-
+func main() {
+	g, err := newRouter()
+	if err != nil {
+		log.Fatal(err)
+	}
 	log.Println("listening on http://localhost:9093  (docs:/docs  spec:/openapi.json)")
 	log.Fatal(g.Run(":9093"))
 }
