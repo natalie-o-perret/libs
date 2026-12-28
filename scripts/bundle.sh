@@ -32,10 +32,12 @@ for pkg in api-docs data tui protocols/ftp protocols/http protocols/irc protocol
     esac
     (cd "$src" && roc bundle "$@")
     tar -xf "$src"/*.tar.zst -C "$check"
-    # Roc 0.1.0 can crash during native lowering of the extracted HTTP tests.
-    # Run that archive with the interpreter. The source matrix still checks dev.
-    mode=dev
-    if [ "$pkg" = protocols/http ]; then mode=interpreter; fi
-    (cd "$check" && roc check main.roc && roc test main.roc --no-cache --jobs=2 --opt="$mode")
+    # Roc 0.1.0 can crash in boxy_lowering for the extracted HTTP tests
+    # with parallel workers, even in interpreter mode.
+    case "$pkg" in
+        protocols/http) set -- --jobs=1 --opt=interpreter ;;
+        *) set -- --jobs=2 --opt=dev ;;
+    esac
+    (cd "$check" && roc check main.roc && roc test main.roc --no-cache "$@")
     cp "$src"/*.tar.zst "$dest/$pkg/"
 done
