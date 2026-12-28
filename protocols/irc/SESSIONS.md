@@ -44,16 +44,17 @@ to let the OS choose a free port.
   One event loop polls all networks. Registration and retry timers run
   independently. A synchronous dial, slow write or disk operation can
   briefly delay other networks.
-- Transport failures pause only the affected network's clients during
-  retries. Delays start at 100, 200, 400, 800, 1600 and 1600 ms, then
+- A transport failure or IRC `ERROR` after registration pauses only the
+  affected profile's clients. Retries keep attached devices and their
+  history positions. Delays start at 100, 200, 400, 800, 1600 and 1600 ms, then
   stay at five seconds for named profiles. The bouncer requests its last
   nickname and rejoins confirmed channels. Interrupted sends can be lost.
-  A registration refusal, changed nickname on recovery or explicit IRC
-  ERROR stops that profile. Restart to restore a stopped profile.
+  A registration refusal, including `ERROR` during registration, or a
+  changed nickname on recovery stops that profile. Restart to restore it.
 
 The original `./irc-bouncer 6668 6667 alice` still uses the original
 environment variables, requires a successful first connection and stops
-after six unsuccessful reconnect attempts.
+on IRC `ERROR` or after six unsuccessful reconnect attempts.
 
 ## Resume a device
 

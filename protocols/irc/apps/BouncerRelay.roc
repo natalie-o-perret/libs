@@ -24,6 +24,11 @@ BouncerRelay :: [].{
 			Ok(Line(line)) => {
 				out = Irc.Bouncer.shared_upstream(state.shared, line)?
 				if out.state.core.upstream.phase == Closed {
+					# Keep the original sessions and channel map across a named
+					# server's shutdown notice, exactly as for transport EOF.
+					if profile.name != "" {
+						return Ok(Lost(state))
+					}
 					_ = BouncerPeer.deliver!(state, out)
 					return Err(UpstreamClosed)
 				}

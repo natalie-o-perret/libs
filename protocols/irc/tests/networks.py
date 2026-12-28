@@ -14,7 +14,7 @@ UP_A, UP_B = "first-upstream-token", "second-upstream-token"
 
 
 @contextmanager
-def service(*args, **env):
+def service(*args, before_listen=None, **env):
     process = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, bufsize=0)
 
     def listening():
@@ -24,6 +24,8 @@ def service(*args, **env):
         return fields[1:]
 
     try:
+        if before_listen:
+            before_listen()
         if "--networks" in args:
             ports = {}
             for _ in range(2):
@@ -190,6 +192,61 @@ def exercise(stack, directory):
         assert "PRIVMSG" not in cli(left, "phone")
 
 
+def explicit_error(stack):
+    listener = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
+    listener.settimeout(4)
+    a = str(listener.getsockname()[1])
+    b = stack.enter_context(service(SERVER, "0", IRC_PASSWORD=UP_B))
+    config = f"A 0 127.0.0.1 {a} alice\nB 0 127.0.0.1 {b} alice"
+    options = dict(IRC_BOUNCER_CONFIG=config, IRC_A_PASSWORD=A, IRC_B_PASSWORD=B,
+                   IRC_A_UPSTREAM_PASSWORD=UP_A, IRC_B_UPSTREAM_PASSWORD=UP_B)
+    welcome = b":server 001 alice :welcome\r\n"
+    shutdown = b"ERROR :Restarting server\r\n"
+
+    def registration():
+        sock = stack.enter_context(listener.accept()[0])
+        sock.settimeout(4)
+        wire = stack.enter_context(sock.makefile("rwb", buffering=0))
+        assert wire.readline() == f"PASS {UP_A}\r\n".encode()
+        assert wire.readline() == b"NICK alice\r\n"
+        assert wire.readline().startswith(b"USER roc ")
+        return wire
+
+    def start():
+        nonlocal original
+        original = registration()
+        original.write(welcome)
+
+    original = None
+    with service(BOUNCER, "--networks", before_listen=start, **options) as (left, right):
+        active = Peer(stack, left, A, "phone")
+        away = Peer(stack, left, A, "laptop")
+        other = Peer(stack, right, B, "phone")
+        original.write(b":bob PRIVMSG alice seen\r\n")
+        active.until("alice seen")
+        away.until("alice seen")
+        away.detach()
+        active.send("JOIN #room")
+        assert original.readline() == b"JOIN #room\r\n"
+        # Keep the sending socket open. ERROR alone must trigger the retry.
+        original.write(b":alice JOIN #room\r\n:bob PRIVMSG alice before\r\n" + shutdown)
+        active.until("alice before")
+        resumed = registration()
+        other.replay()  # Still responsive while the first profile awaits its welcome.
+        resumed.write(welcome)
+        assert resumed.readline() == b"JOIN #room\r\n"
+        resumed.write(b":alice JOIN #room\r\n:bob PRIVMSG alice after\r\n")
+        assert active.until("alice after") == [":alice JOIN #room", ":bob PRIVMSG alice after"]
+        Peer(stack, left, A, "laptop").replay("before", "after")
+
+    with service(BOUNCER, "0", a, "alice", before_listen=start,
+                 IRC_PASSWORD=A, IRC_UPSTREAM_PASSWORD=UP_A) as port:
+        legacy = Peer(stack, port, A, "phone")
+        original.write(shutdown)
+        assert legacy.wire.readline() == b"ERROR :Upstream disconnected\r\n"
+        assert not legacy.wire.read()
+
+
 def bounded(stack):
     upstream = stack.enter_context(service(SERVER, "0", IRC_PASSWORD=UP_A))
     port = stack.enter_context(service(BOUNCER, "0", upstream, "alice",
@@ -211,5 +268,6 @@ def bounded(stack):
 
 with tempfile.TemporaryDirectory() as work, ExitStack() as stack:
     exercise(stack, Path(work))
+    explicit_error(stack)
     bounded(stack)
     print("Network isolation, concurrent traffic, reconnect and durable per-device replay passed.")
