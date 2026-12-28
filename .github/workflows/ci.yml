@@ -106,9 +106,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: roc-lang/setup-roc@19c9da4f0158ca74c4ac27d8999c17b5c2739cbf  # main, 2026-11-25
+      - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55  # 7-Zip support on Windows
         with:
           version: 0.1.0
+          cache-key-suffix: ${{ matrix.sdk }}
       - name: Install Linux build tools
         if: runner.os == 'Linux'
         run: |
