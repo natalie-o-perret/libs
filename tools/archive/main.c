@@ -23,7 +23,7 @@ struct output {
     size_t size, capacity, limit;
 };
 
-static bool append(struct output *out, const void *data, size_t n) {
+static bool reserve(struct output *out, size_t n) {
     if (n > out->limit - out->size) return false;
     size_t needed = out->size + n;
     if (needed > out->capacity) {
@@ -34,6 +34,11 @@ static bool append(struct output *out, const void *data, size_t n) {
         out->data = next;
         out->capacity = cap;
     }
+    return true;
+}
+
+static bool append(struct output *out, const void *data, size_t n) {
+    if (!reserve(out, n)) return false;
     memcpy(out->data + out->size, data, n);
     out->size += n;
     return true;
@@ -105,22 +110,35 @@ static bool scan(struct archive *a, long requested, struct output *out, bool *re
             archive_entry_symlink(entry) || archive_entry_hardlink(entry)) return false;
         bool directory = archive_entry_filetype(entry) == AE_IFDIR;
         if (!directory && archive_entry_filetype(entry) != AE_IFREG) return false;
+        size_t bound = MAX_MEMBER;
         if (archive_entry_size_is_set(entry)) {
             la_int64_t declared = archive_entry_size(entry);
             if (declared < 0 || declared > (directory ? 0 : MAX_MEMBER) ||
                 declared > (la_int64_t)(MAX_TOTAL - total)) return false;
+            bound = (size_t)declared;
         }
         unsigned char buffer[65536];
         size_t size = 0;
         for (;;) {
-            la_ssize_t n = archive_read_data(a, buffer, sizeof(buffer));
+            /* Read the selected payload straight into its private staging
+             * buffer. Keep scanning all other entries and probe for excess
+             * bytes even when we reach the exact limit. */
+            unsigned char *dst = buffer;
+            size_t chunk = sizeof(buffer);
+            if (requested == index && !directory && size < bound) {
+                size_t room = bound - size;
+                if (room < chunk) chunk = room;
+                if (!reserve(out, chunk)) return false;
+                dst = out->data + out->size;
+            }
+            la_ssize_t n = archive_read_data(a, dst, chunk);
             if (n < 0) return false;
             if (n == 0) break;
             if (directory) return false;
             size += (size_t)n;
             total += (size_t)n;
-            if (size > MAX_MEMBER || total > MAX_TOTAL) return false;
-            if (requested == index && !append(out, buffer, (size_t)n)) return false;
+            if (size > bound || total > MAX_TOTAL) return false;
+            if (requested == index) out->size += (size_t)n;
         }
         if (archive_entry_size_is_set(entry) && (la_int64_t)size != archive_entry_size(entry))
             return false;

@@ -1,5 +1,5 @@
 -module(torrent_ffi).
--export([sha1/1, args/0, read/1, hex/1, fail/1]).
+-export([lookup/2, ipv4/4, sha1/1, args/0, read/1, hex/1, fail/1]).
 sha1(Data) -> crypto:hash(sha, Data).
 args() -> [unicode:characters_to_binary(A) || A <- init:get_plain_arguments()].
 read(Path) ->
@@ -17,3 +17,12 @@ read(Path) ->
     end.
 hex(Data) -> binary:encode_hex(Data, lowercase).
 fail(Message) -> io:format(standard_error, "~ts~n", [Message]), halt(1).
+
+lookup(Fields, Key) ->
+    case lists:keyfind(Key, 1, Fields) of
+        {_, Value} -> {ok, Value};
+        false -> {error, nil}
+    end.
+
+%% Format a decoded IPv4 tuple with OTP's network address formatter.
+ipv4(A, B, C, D) -> list_to_binary(inet:ntoa({A, B, C, D})).

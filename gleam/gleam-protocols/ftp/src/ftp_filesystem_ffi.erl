@@ -1,10 +1,18 @@
 -module(ftp_filesystem_ffi).
 -include_lib("kernel/include/file.hrl").
--export([root/1, read/2, write/3, append/3, stat/2, list/2, mkdir/2, remove/3, rename/3]).
+-export([parent/1, root/1, read/2, write/3, append/3, stat/2, list/2, mkdir/2, remove/3, rename/3]).
 
 normal(ok) -> {ok, nil};
 normal({error, Why}) -> {error, atom_to_binary(Why)};
 normal(Other) -> Other.
+
+parent(Path) -> parent(Path, byte_size(Path) - 1).
+parent(_, N) when N =< 0 -> <<"/">>;
+parent(Path, N) ->
+    case binary:at(Path, N) of
+        $/ -> binary:part(Path, 0, N);
+        _ -> parent(Path, N - 1)
+    end.
 
 root(Root) ->
     Abs = filename:absname(Root),

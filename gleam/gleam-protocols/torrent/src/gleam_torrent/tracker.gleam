@@ -148,62 +148,60 @@ fn hex_digit(n: Int) -> String {
 
 pub fn decode(data: BitArray) -> Result(Response, String) {
   use value <- result.try(bencode.decode(data))
-  use _ <- result.try(case value {
-    bencode.Dictionary(_) -> Ok(Nil)
+  use fields <- result.try(case value {
+    bencode.Dictionary(fields) -> Ok(fields)
     _ -> Error("tracker response must be a dictionary")
   })
-  case bencode.get(value, "failure reason") {
+  case bencode.lookup(fields, "failure reason") {
     Ok(reason) ->
       Error(bencode.text(reason) |> result.unwrap("tracker failure"))
     Error(_) -> {
-      use peers <- result.try(case bencode.get(value, "peers") {
+      use peers <- result.try(case bencode.lookup(fields, "peers") {
         Ok(Bytes(data)) -> compact(data, [])
         Ok(Items(peers)) -> list.try_map(peers, dictionary_peer)
         Error(_) -> Ok([])
         _ -> Error("invalid peers")
       })
       Ok(Response(
-        number(value, "interval"),
-        number(value, "min interval"),
-        number(value, "complete"),
-        number(value, "incomplete"),
-        bencode.get(value, "tracker id")
-          |> result.try(bencode.text)
-          |> result.unwrap(""),
+        number(fields, "interval"),
+        number(fields, "min interval"),
+        number(fields, "complete"),
+        number(fields, "incomplete"),
+        case bencode.lookup(fields, "tracker id") {
+          Ok(id) -> bencode.text(id) |> result.unwrap("")
+          Error(_) -> ""
+        },
         peers,
       ))
     }
   }
 }
 
-fn number(value: Value, key: String) -> Int {
-  bencode.get(value, key) |> result.try(bencode.integer) |> result.unwrap(0)
+fn number(fields: List(#(BitArray, Value)), key: String) -> Int {
+  case bencode.lookup(fields, key) {
+    Ok(bencode.Integer(n)) -> n
+    _ -> 0
+  }
 }
+
+@external(erlang, "torrent_ffi", "ipv4")
+fn ipv4(a: Int, b: Int, c: Int, d: Int) -> String
 
 fn compact(data: BitArray, acc: List(Peer)) -> Result(List(Peer), String) {
   case data {
     <<>> -> Ok(list.reverse(acc))
     <<a, b, c, d, port:16, rest:bits>> if port > 0 ->
-      compact(rest, [
-        Peer(
-          int.to_string(a)
-            <> "."
-            <> int.to_string(b)
-            <> "."
-            <> int.to_string(c)
-            <> "."
-            <> int.to_string(d),
-          port,
-        ),
-        ..acc
-      ])
+      compact(rest, [Peer(ipv4(a, b, c, d), port), ..acc])
     _ -> Error("invalid compact peer list")
   }
 }
 
 fn dictionary_peer(value: Value) -> Result(Peer, String) {
   use host <- result.try(bencode.get(value, "ip") |> result.try(bencode.text))
-  let port = number(value, "port")
+  let port =
+    bencode.get(value, "port")
+    |> result.try(bencode.integer)
+    |> result.unwrap(0)
   case host != "" && port > 0 && port <= 65_535 {
     True -> Ok(Peer(host, port))
     False -> Error("invalid peer address")

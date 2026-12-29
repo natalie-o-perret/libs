@@ -62,8 +62,13 @@ measure() {
 # Each pass starts fresh runtimes and listeners. Every timed CLI call still
 # launches its own process, including when BENCH_RESULTS is set.
 if [[ -n ${BENCH_RESULTS:-} ]]; then
+  BENCH_RESULTS=$(cd "$BENCH_RESULTS" && pwd -P)
+  export BENCH_STARTUP
   for pass in 1 2 3; do
+    BENCH_STARTUP="$BENCH_RESULTS/$lang-$pass-usage.tsv"
+    : > "$BENCH_STARTUP"
     measure > "$BENCH_RESULTS/$lang-$pass.tsv"
+    python3 -B benchmarks/startup.py "$BENCH_STARTUP" "$lang" "${media[@]}"
   done
 else
   measure

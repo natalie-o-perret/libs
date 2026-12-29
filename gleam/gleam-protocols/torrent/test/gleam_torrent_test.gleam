@@ -307,3 +307,49 @@ pub fn peer_frame_boundaries_test() {
   peer.decode(<<9:32, 7, 42:32, 0:32>>) |> should.be_error
   peer.decode(<<13:32, 6, 42:32, 0:32, 16_385:32>>) |> should.be_error
 }
+
+pub fn padding_diagnostics_test() {
+  list.each([1, 2, 3, 4, 5, 6, 7], fn(pieces) {
+    bitfield.validate(<<0>>, pieces) |> should.equal(Ok(Nil))
+    bitfield.validate(<<1>>, pieces)
+    |> should.equal(Error("nonzero padding bits"))
+    bitfield.validate(<<0:size(pieces)>>, pieces)
+    |> should.equal(Error("wrong bitfield length"))
+  })
+}
+
+pub fn block_messages_and_same_length_payloads_test() {
+  let cancel = peer.Cancel(3, 65_536, 16_384)
+  let assert Ok(frame) = peer.encode(cancel)
+  peer.decode(<<frame:bits, 0:32>>) |> should.equal(Ok(#(cancel, <<0:32>>)))
+  peer.decode(<<13:32, 8, 3:32, 0:32, 0:32>>) |> should.be_error
+  peer.decode(<<13:32, 7, 3:32, 0:32, 1, 2, 3, 4>>)
+  |> should.equal(Ok(#(peer.Piece(3, 0, <<1, 2, 3, 4>>), <<>>)))
+}
+
+pub fn optional_tracker_fields_and_peer_order_test() {
+  let addresses = <<0, 1, 10, 255, 1:16, 200, 201, 202, 203, 65_535:16>>
+  let assert Ok(data) =
+    bencode.encode(
+      Dictionary([
+        #(<<"complete":utf8>>, Integer(7)),
+        #(<<"interval":utf8>>, Bytes(<<>>)),
+        #(<<"peers":utf8>>, Bytes(addresses)),
+        #(<<"tracker id":utf8>>, Bytes(<<"id":utf8>>)),
+      ]),
+    )
+  tracker.decode(data)
+  |> should.equal(
+    Ok(
+      tracker.Response(0, 0, 7, 0, "id", [
+        tracker.Peer("0.1.10.255", 1),
+        tracker.Peer("200.201.202.203", 65_535),
+      ]),
+    ),
+  )
+  tracker.decode(<<"d5:peers6:":utf8, 127, 0, 0, 1, 0:16, 101>>)
+  |> should.be_error
+  tracker.decode(<<"d5:peers1:xe":utf8>>) |> should.be_error
+  tracker.decode(<<"d14:failure reason3:bad5:peers1:xe":utf8>>)
+  |> should.equal(Error("bad"))
+}

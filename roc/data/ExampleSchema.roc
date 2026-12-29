@@ -16,13 +16,13 @@ ExampleSchema :: [].{
 		if depth >= 32 {
 			return Err(TooDeep)
 		}
-		match schema {
+		fields = match schema {
 			Boolean(True) => return Ok(Object(Dict.empty()))
-			Object(_) => {}
+			Object(obj) => obj
 			_ => return Err(InvalidSchema)
 		}
 		# shortcut: compositions need schema merging, reject them until that contract is supported.
-		if ["allOf", "anyOf", "oneOf", "not", "if"].any(|key| get(schema, key) != Null) {
+		if ["allOf", "anyOf", "oneOf", "not", "if"].any(|key| fields.get(key).ok_or(Null) != Null) {
 			return Err(UnsupportedSchema)
 		}
 		match get(schema, "$ref") {

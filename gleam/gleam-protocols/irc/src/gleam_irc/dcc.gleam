@@ -2,7 +2,6 @@ import gleam/bit_array
 import gleam/int
 import gleam/list
 import gleam/result
-import gleam/string
 import gleam_irc/transport.{type Listener, type Socket}
 
 @external(erlang, "irc_transport_ffi", "connect_data")
@@ -96,8 +95,11 @@ pub type Offer {
   Offer(filename: String, address: Int, port: Int, size: Int, token: Int)
 }
 
+@external(erlang, "irc_transport_ffi", "words")
+fn words(text: String) -> List(String)
+
 pub fn parse_send(text: String) -> Result(Offer, String) {
-  let parts = string.split(text, " ") |> list.filter(fn(s) { s != "" })
+  let parts = words(text)
   case parts {
     [filename, address, port, size, ..rest] -> {
       use address <- result.try(number(address, 4_294_967_295))

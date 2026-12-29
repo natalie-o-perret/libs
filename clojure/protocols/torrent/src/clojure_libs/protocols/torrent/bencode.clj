@@ -22,16 +22,25 @@
                   (.onUnmappableCharacter CodingErrorAction/REPORT))
                 (ByteBuffer/wrap x))))
 
+(defn- octets [^bytes data ^long start ^long end]
+  ;; A short key fits in one vector node. Hand the freshly allocated array
+  ;; to the vector, never a caller-owned buffer. Keep large keys incremental.
+  (let [n (- end start)]
+    (if (<= n 32)
+      (let [out (object-array n)]
+        (dotimes [i n] (aset out i (Long/valueOf (bit-and 255 (aget data (+ start i))))))
+        (clojure.lang.PersistentVector/adopt out))
+      (loop [i start out (transient [])]
+        (if (= i end)
+          (persistent! out)
+          (recur (inc i) (conj! out (bit-and 255 (aget data i)))))))))
+
 (defn key
   "Dictionary keys are immutable vectors of unsigned octets, not decoded text."
   [x]
   (if (and (vector? x) (every? #(and (integer? %) (<= 0 % 255)) x))
     x
-    (let [data (bytes x)]
-      (loop [i 0 out (transient [])]
-        (if (= i (alength data))
-          (persistent! out)
-          (recur (inc i) (conj! out (bit-and 255 (aget data i)))))))))
+    (let [data (bytes x)] (octets data 0 (alength data)))))
 
 (defn lookup [dictionary name] (get dictionary (key name)))
 
@@ -74,10 +83,11 @@
                             :else (recur (inc i))))
                     s (String. data (int start) (int (- end start)) StandardCharsets/US_ASCII)]
                 (vreset! position (inc end))
-                (when-not (re-matches #"0|-?[1-9][0-9]*" s) (fail "Noncanonical bencode number"))
-                (try (Long/parseLong s)
-                     (catch NumberFormatException _ (fail "Bencode number exceeds int64")))))
-            (string-value []
+                (let [n (try (Long/parseLong s)
+                             (catch NumberFormatException _ (fail "Invalid bencode int64")))]
+                  (when-not (= s (Long/toString n)) (fail "Noncanonical bencode number"))
+                  n)))
+            (string-value [key?]
                ;; Scan canonical lengths directly from the byte array. A valid
                ;; prefix cannot exceed the document size, so n stays bounded
                ;; by a JVM array length before each multiplication.
@@ -90,7 +100,9 @@
                       (let [end (+ (inc i) n)]
                         (when (> end size) (fail "Truncated bencode string"))
                         (vreset! position end)
-                        (Arrays/copyOfRange data (int (inc i)) (int end)))
+                        (if key?
+                          (octets data (inc i) end)
+                          (Arrays/copyOfRange data (int (inc i)) (int end))))
 
                       (or (not (<= 48 c 57)) (and (> i start) (zero? n)))
                       (fail "Noncanonical bencode number")
@@ -112,7 +124,7 @@
                         (loop [dictionary {} previous nil]
                           (if (= (peek-byte) 101)
                             (do (take-byte) dictionary)
-                            (let [k (key (string-value))]
+                            (let [k (string-value true)]
                               (when (and previous (not (neg? (compare-keys previous k))))
                                 (fail "Dictionary keys must be unique and in unsigned byte order"))
                               (let [start @position
@@ -121,7 +133,7 @@
                                   (vswap! spans assoc k [start @position]))
                                 (recur (assoc dictionary k v) k))))))
                 (if (<= 48 (peek-byte) 57)
-                  (string-value)
+                  (string-value false)
                   (fail "Invalid bencode prefix"))))]
       (let [decoded (value 0)]
         (when-not (= @position size) (fail "Trailing bencoded data"))

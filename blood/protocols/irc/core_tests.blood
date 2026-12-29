@@ -188,3 +188,11 @@ test "SCRAM SHA512 independent hashlib vector and malformed attribute rejection"
     let escaped = irc.sasl.start_with_nonce(.Sha256, "u,=", "p", "nonce")?
     assert std.text.from_utf8(escaped.response)? == "n,,n=u=2C=3D,r=nonce"
 }
+
+test "permissive parser preserves empty tails and command-only lines" {
+    let msg = irc.parse("pInG   :\r\n")?
+    assert msg.command == "PING"
+    assert msg.params == [""]
+    assert irc.parse("QUIT   ")?.params.is_empty()
+    assert irc.parse(":nick :word and more")?.command == "WORD AND MORE"
+}

@@ -145,3 +145,12 @@
         (is (thrown? Exception (xdcc/request-pack! bot 999))))
       (finally
         (client/close! bot-client) (xdcc/close! bot) (server/stop! srv) (support/delete-temp! dir)))))
+
+(deftest resume-fields-and-numeric-bounds
+  (is (= {:command "ACCEPT" :filename "a b" :port 0 :offset 7 :token 4294967295}
+         (dcc/parse-resume "ACCEPT \"a b\"\t0   007 4294967295 ")))
+  (doseq [wire ["RESUME a 0 1" "RESUME a 1 1 0" "ACCEPT \"../a\" 1 2"
+                "RESUME a 65536 2" "RESUME a 1 +2" "RESUME a 1 ٢"
+                "RESUME a 1 9223372036854775808" "RESUME a 1 2 4294967296"
+                "RESUME a 1 2\n" "RESUME a 1 2 3 4" "RESUME a 1 00000000000000000000"]]
+    (is (thrown? clojure.lang.ExceptionInfo (dcc/parse-resume wire)))))

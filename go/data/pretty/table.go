@@ -21,6 +21,16 @@ func renderRows(w io.Writer, tableTitle string, rows []map[string]any) error {
 		return writeMetadata(w, constants, byteColumns)
 	}
 
+	if tableTitle == "" && len(constants) == 0 && len(byteColumns) == 0 {
+		if output, ok := plainTable(rows, columns); ok {
+			_, err := io.WriteString(w, output)
+			return err
+		}
+	}
+	return styledTable(w, tableTitle, rows, columns, constants, byteColumns)
+}
+
+func styledTable(w io.Writer, tableTitle string, rows []map[string]any, columns []string, constants map[string]any, byteColumns map[string]bool) error {
 	headings := make(prettytable.Row, len(columns))
 	for i, column := range columns {
 		headings[i] = header(column)

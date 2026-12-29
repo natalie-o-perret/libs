@@ -33,13 +33,13 @@ with_ref = |entries, selector, next| match Reference.resolve(entries, selector) 
 
 one_sided : List(Reference.Entry), Str, Reference.Ref, U64 -> Try(History.Selection, History.Err)
 one_sided = |entries, command, ref, limit| {
-	before = keep(entries, |entry, index| Reference.before(ref, entry, index))
-	after = keep(entries, |entry, index| Reference.after(ref, entry, index))
+	before = |list| keep(list, |entry, index| Reference.before(ref, entry, index))
+	after = |list| keep(list, |entry, index| Reference.after(ref, entry, index))
 	match command {
-		"LATEST" => Ok(latest(after, limit))
-		"AFTER" => Ok(earliest(after, limit))
-		"BEFORE" => Ok(latest(before, limit))
-		"AROUND" => Ok(around(before, after, limit))
+		"LATEST" => Ok(latest(after(entries), limit))
+		"AFTER" => Ok(earliest(after(entries), limit))
+		"BEFORE" => Ok(latest(before(entries), limit))
+		"AROUND" => Ok(around(before(entries), after(entries), limit))
 		_ => Err(UnknownSubcommand)
 	}
 }
@@ -63,7 +63,17 @@ between = |entries, from, to, limit| {
 }
 
 keep : List(Reference.Entry), (Reference.Entry, U64 -> Bool) -> List(Reference.Entry)
-keep = |entries, wanted| entries.map_with_index(|entry, index| (entry, index)).keep_if(|(entry, index)| wanted(entry, index)).map(|(entry, _)| entry)
+keep = |entries, wanted| {
+	var $index = 0.U64
+	var $out = []
+	for entry in entries {
+		if wanted(entry, $index) {
+			$out = $out.append(entry)
+		}
+		$index = $index + 1
+	}
+	$out
+}
 
 latest = |list, limit| { entries: list.take_last(limit), complete: list.len() <= limit }
 

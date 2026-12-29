@@ -1,4 +1,5 @@
 import gleam/bit_array
+import gleam/int
 
 const max_pieces = 134_217_728
 
@@ -61,17 +62,20 @@ fn count_bits(field: BitArray, acc: Int) -> Int {
 }
 
 pub fn validate(field: BitArray, pieces: Int) -> Result(Nil, String) {
-  let size = bit_array.bit_size(field)
-  let padding = size - pieces
-  // Only the final byte can contain padding. Never allocate a second field.
-  case pieces {
-    n if n < 0 || n > max_pieces -> Error("invalid bitfield size")
-    _ if padding < 0 || padding > 7 || size % 8 != 0 ->
-      Error("wrong bitfield length")
-    _ ->
+  case pieces < 0 || pieces > max_pieces {
+    True -> Error("invalid bitfield size")
+    False -> {
+      // The exact match checks both the total length and all zero pad bits.
+      // Only a failed match needs a second check to report the specific error.
+      let padding = int.bitwise_and(0 - pieces, 7)
       case field {
         <<_:size(pieces), 0:size(padding)>> -> Ok(Nil)
-        _ -> Error("nonzero padding bits")
+        _ ->
+          case bit_array.bit_size(field) == pieces + padding {
+            True -> Error("nonzero padding bits")
+            False -> Error("wrong bitfield length")
+          }
       }
+    }
   }
 }

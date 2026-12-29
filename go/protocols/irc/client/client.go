@@ -193,8 +193,10 @@ func (c *Client) Send(msg *irc.Message) error {
 	if strings.ContainsAny(line, "\x00\r\n") || irc.InputTooLong(line) {
 		return fmt.Errorf("client: invalid IRC line")
 	}
-	line += "\r\n"
 	if _, err := c.writer.WriteString(line); err != nil {
+		return err
+	}
+	if _, err := c.writer.WriteString("\r\n"); err != nil {
 		return err
 	}
 	return c.writer.Flush()

@@ -36,9 +36,10 @@ priv fn limited(entries: Vec<Entry>, limit: u64, last: bool) -> Selection {
 /// Entries must be oldest first. Unknown message IDs produce an empty complete answer.
 pub fn select(entries: Vec<Entry>, subcommand: str, selectors: Vec<str>, limit: u64) -> Selection fails { irc.Error } {
     if limit == 0 { fail irc.Error.InvalidLimit }
-    // Already canonical commands need no allocation or case conversion.
-    if selectors.len() == 1 && subcommand == "LATEST" && selectors[0] == "*" { return limited(entries, limit, true) }
-    let command = irc.upper(subcommand)
+    let command = match subcommand {
+        "LATEST" | "BETWEEN" | "BEFORE" | "AFTER" | "AROUND" => subcommand.clone(),
+        _ => irc.upper(subcommand),
+    }
     if selectors.len() != (if command == "BETWEEN" { 2 } else { 1 }) { fail irc.Error.InvalidSelector }
     if command == "LATEST" && selectors[0] == "*" { return limited(entries, limit, true) }
     let .Some(first) = resolve(entries, selectors[0])? else { return Selection { entries: [], complete: true } }

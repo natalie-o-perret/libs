@@ -225,3 +225,12 @@
   (is (= Long/MAX_VALUE (xdcc/parse-size "9223372036854775807B")))
   (is (= -1 (xdcc/parse-size "9223372036854775808B")))
   (is (= 1536 (xdcc/parse-size "1.5KB"))))
+
+(deftest sasl-credential-byte-limits-and-control-characters
+  (let [options {:username "user" :password "pass"}
+        at-limit (.repeat "é" 2048)]
+    (is (= "PLAIN" (:name (sasl/mechanism (assoc options :username at-limit)))))
+    (is (= "EXTERNAL" (:name (sasl/mechanism {:mechanism "EXTERNAL"}))))
+    (doseq [k [:password :username :authzid]
+            value [nil 123 "a\u0000b" "a\rb" "a\nb" (str at-limit "a")]]
+      (is (thrown? clojure.lang.ExceptionInfo (sasl/mechanism (assoc options k value)))))))

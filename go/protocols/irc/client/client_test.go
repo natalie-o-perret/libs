@@ -123,3 +123,20 @@ func TestSASLOutgoingExactChunk(t *testing.T) {
 		t.Fatalf("unexpected SASL chunks: %q", lines)
 	}
 }
+
+func TestSendFramesOnlyValidLines(t *testing.T) {
+	c, buf := clientWithWriter()
+	for _, bad := range []string{"bad\r\nJOIN #other", "bad\x00line", strings.Repeat("x", 511)} {
+		if err := c.Sendf("PRIVMSG", "#chat", bad); err == nil {
+			t.Error("accepted invalid line")
+		}
+	}
+	for _, text := range []string{"one", "two words"} {
+		if err := c.Sendf("PRIVMSG", "#chat", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := buf.String(); got != "PRIVMSG #chat one\r\nPRIVMSG #chat :two words\r\n" {
+		t.Fatalf("wire %q", got)
+	}
+}

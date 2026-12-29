@@ -46,18 +46,20 @@ pub fn parse_handshake(
 
 pub fn decode(data: BitArray) -> Result(#(Message, BitArray), String) {
   case data {
+    // Request and cancel share the same block geometry and length limits.
+    <<13:32, code, index:32, begin:32, size:32, rest:bits>>
+      if { code == 6 || code == 8 } && size > 0 && size <= 16_384
+    ->
+      case code {
+        6 -> Ok(#(Request(index, begin, size), rest))
+        _ -> Ok(#(Cancel(index, begin, size), rest))
+      }
     <<0:32, rest:bits>> -> Ok(#(KeepAlive, rest))
     <<1:32, 0, rest:bits>> -> Ok(#(Choke, rest))
     <<1:32, 1, rest:bits>> -> Ok(#(Unchoke, rest))
     <<1:32, 2, rest:bits>> -> Ok(#(Interested, rest))
     <<1:32, 3, rest:bits>> -> Ok(#(NotInterested, rest))
     <<5:32, 4, index:32, rest:bits>> -> Ok(#(Have(index), rest))
-    <<13:32, 6, index:32, begin:32, size:32, rest:bits>>
-      if size > 0 && size <= 16_384
-    -> Ok(#(Request(index, begin, size), rest))
-    <<13:32, 8, index:32, begin:32, size:32, rest:bits>>
-      if size > 0 && size <= 16_384
-    -> Ok(#(Cancel(index, begin, size), rest))
     <<size:32, 5, data:bytes-size({ size - 1 }), rest:bits>>
       if size <= 1_048_576
     -> Ok(#(Bitfield(data), rest))

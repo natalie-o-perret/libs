@@ -30,10 +30,13 @@
     (throw (ex-info "Unsafe DCC filename" {})))
   filename)
 
-(defn- number! [s maximum]
-  (when-not (and s (re-matches #"[0-9]{1,19}" s)) (throw (ex-info "Invalid DCC number" {})))
+(defn- bounded-number! [^String s maximum]
   (let [n (try (Long/parseLong s) (catch NumberFormatException _ -1))]
     (when-not (<= 0 n maximum) (throw (ex-info "DCC number out of range" {}))) n))
+
+(defn- number! [s maximum]
+  (when-not (and s (re-matches #"[0-9]{1,19}" s)) (throw (ex-info "Invalid DCC number" {})))
+  (bounded-number! s maximum))
 
 (defn- parse-fields [args]
   (let [[_ quoted unquoted rest] (re-matches #"(?:\"([^\"]+)\"|([^\s\"]+))\s+(.+)" args)]
@@ -75,16 +78,22 @@
     (parse-send wire)
     wire))
 
+(def ^:private resume-pattern
+  ;; A single line, quoted or bare filename, port, offset and optional token.
+  ;; Keep ASCII decimal syntax separate from the numeric bounds below.
+  #"(?=.+\z)(RESUME|ACCEPT) (?:\"([^\"]++)\"|([^\s\"]++))\s++([0-9]{1,19})\s++([0-9]{1,19})(?:\s++([0-9]{1,19}))?\s*+")
+
 (defn parse-resume [args]
-  (let [[_ command rest] (re-matches #"(RESUME|ACCEPT) (.+)" args)
-        [filename fields] (parse-fields (or rest ""))
-        [port offset token] fields]
-    (when-not (<= 2 (count fields) 3) (throw (ex-info "Malformed DCC resume" {})))
-    (let [port (number! port 65535) token (when token (number! token 4294967295))]
+  (let [match (re-matcher resume-pattern args)]
+    (when-not (.matches match) (throw (ex-info "Malformed DCC resume" {})))
+    (let [filename (filename! (or (.group match 2) (.group match 3)))
+          port (bounded-number! (.group match 4) 65535)
+          token (when-let [s (.group match 6)] (bounded-number! s 4294967295))]
       (when (= 0 token) (throw (ex-info "DCC token must be nonzero" {})))
       (when (and (zero? port) (not (and token (pos? token))))
         (throw (ex-info "Passive DCC resume needs a token" {})))
-      {:command command :filename filename :port port :offset (number! offset Long/MAX_VALUE) :token token})))
+      {:command (.group match 1) :filename filename :port port
+       :offset (bounded-number! (.group match 5) Long/MAX_VALUE) :token token})))
 
 (defn format-resume [{:keys [command filename port offset token]}]
   (let [wire (str command " " (quoted-name filename) " " port " " offset (when token (str " " token)))]
