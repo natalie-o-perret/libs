@@ -5,23 +5,46 @@
 
 (defrecord Ring [capacity state])
 
+;; Retain the immutable diagnostic view previously returned by dereferencing
+;; the ring state, without rebuilding that view on every push.
+(deftype RingState [^objects items ^ints cursor]
+  clojure.lang.IDeref
+  (deref [this]
+    (locking this
+      {:items (vec (aclone items)) :next (aget cursor 0) :size (aget cursor 1)})))
+
 (defn ring [capacity]
   (when-not (and (integer? capacity) (pos? capacity) (<= capacity 1000000))
     (throw (ex-info "Invalid ring capacity" {:capacity capacity})))
-  (->Ring capacity (atom {:items (vec (repeat capacity nil)) :next 0 :size 0})))
+  (->Ring capacity (RingState. (object-array capacity) (int-array 2))))
 
-(defn push! [{:keys [capacity state]} value]
-  (swap! state (fn [{:keys [items next size]}]
-                 {:items (assoc items next value)
-                  :next (mod (inc next) capacity) :size (min capacity (inc size))}))
+;; The arrays are guarded together. Copy out before returning so an existing
+;; snapshot never observes a write, including a concurrent clear or wrap.
+(defn push! [^Ring ring value]
+  (let [^RingState state (:state ring) ^objects items (.-items state) ^ints cursor (.-cursor state)]
+    (locking state
+      (let [index (aget cursor 0) size (aget cursor 1) capacity (alength items)]
+        (aset items index value)
+        (aset cursor 0 (int (if (= (inc index) capacity) 0 (inc index))))
+        (when (< size capacity) (aset cursor 1 (inc size))))))
   value)
 
-(defn snapshot [{:keys [capacity state]}]
-  (let [{:keys [items next size]} @state start (mod (- next size) capacity)]
-    (mapv #(nth items (mod (+ start %) capacity)) (range size))))
+(defn snapshot [^Ring ring]
+  (let [^RingState state (:state ring) ^objects items (.-items state) ^ints cursor (.-cursor state)]
+    (locking state
+      (let [index (aget cursor 0) size (aget cursor 1)
+            start (if (= size (alength items)) index 0)
+            output (object-array size)]
+        (System/arraycopy items start output 0 (- size start))
+        (System/arraycopy items 0 output (- size start) start)
+        (vec output)))))
 
-(defn clear! [{:keys [capacity state]}]
-  (reset! state {:items (vec (repeat capacity nil)) :next 0 :size 0}))
+(defn clear! [^Ring ring]
+  (let [^RingState state (:state ring) ^objects items (.-items state)]
+    (locking state
+      (java.util.Arrays/fill items nil)
+      (java.util.Arrays/fill ^ints (.-cursor state) (int 0))
+      @state)))
 
 (defn- reference [entries selector]
   (cond

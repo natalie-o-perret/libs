@@ -113,9 +113,12 @@ priv fn random_like(original: str) -> str needs { std.sys.Random } fails { Error
 
 priv fn random_hex(original: str) -> str needs { std.sys.Random } fails { Error, std.os.Errno } {
     let result = ""
+    // Every low nibble is uniform. Check the full draw before indexing it.
+    let bytes = std.sys.Random.bytes(original.len())?
+    if bytes.len() != original.len() { fail Error.EntropyStalled }
     for at in 0..original.len() {
         let alphabet = if std.text.is_ascii_upper(original.byte(at)) { "0123456789ABCDEF" } else { "0123456789abcdef" }
-        let choice = draw(16)?
+        let choice = (bytes[at] & 15).to_u64()
         result.push(alphabet[choice..choice + 1])
     }
     result

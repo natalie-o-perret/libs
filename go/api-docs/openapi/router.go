@@ -250,9 +250,10 @@ func Handle[In, Out any](r *Router, method, path string, fn func(*http.Request, 
 	setOperation(r.pathItem(path), method, op)
 	outType := reflect.TypeOf((*Out)(nil)).Elem()
 
+	plan := planInput(reflect.TypeFor[In]())
 	r.mux.HandleFunc(method+" "+path, func(w http.ResponseWriter, req *http.Request) {
 		var in In
-		if err := decodeInput(req, &in, r.pathValue); err != nil {
+		if err := plan.decodeInput(req, &in, r.pathValue); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid_input", err.Error())
 			return
 		}
@@ -408,14 +409,46 @@ func buildOperation[In, Out any](method string, components map[string]Schema, op
 
 // ── Input decoding ────────────────────────────────────────────────────────────
 
-func decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
+// A route's input type is fixed at registration. Resolve tags once and
+// keep the field indexes in declaration order, including validation order.
+type inputPlan struct {
+	fields []inputField
+	body   []int
+}
+
+type inputField struct {
+	index        int
+	source, name string
+	required     bool
+}
+
+func planInput(t reflect.Type) inputPlan {
+	var p inputPlan
+	if t.Kind() == reflect.Struct {
+		for i := range t.NumField() {
+			f := t.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			source, name := paramLocation(f)
+			if source != "" {
+				p.fields = append(p.fields, inputField{i, source, name, f.Tag.Get("required") == "true"})
+			} else if jsonFieldName(f) != "-" {
+				p.body = append(p.body, i)
+			}
+		}
+	}
+	return p
+}
+
+func (p inputPlan) decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
 	v := reflect.ValueOf(dst).Elem()
-	t := v.Type()
-	if t.Kind() != reflect.Struct {
+	if v.Kind() != reflect.Struct {
 		return nil
 	}
 
-	if isBodyMethod(r.Method) && hasBodyFields(t) {
+	if len(p.body) > 0 && isBodyMethod(r.Method) {
+		t := v.Type()
 		if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
 			return errors.New("request body is required")
 		}
@@ -433,23 +466,14 @@ func decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
 		}
 
 		bodyValue := body.Elem()
-		for i := 0; i < t.NumField(); i++ {
-			f := t.Field(i)
-			paramIn, _ := paramLocation(f)
-			if f.IsExported() && paramIn == "" && jsonFieldName(f) != "-" {
-				v.Field(i).Set(bodyValue.Field(i))
-			}
+		for _, i := range p.body {
+			v.Field(i).Set(bodyValue.Field(i))
 		}
 	}
-
 	var query map[string][]string
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() {
-			continue
-		}
-		paramIn, paramName := paramLocation(f)
-		switch paramIn {
+	for _, field := range p.fields {
+		i, paramName := field.index, field.name
+		switch field.source {
 		case "path":
 			raw := pathValue(r, paramName)
 			if raw == "" {
@@ -464,7 +488,7 @@ func decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
 			}
 			values, present := query[paramName]
 			if !present {
-				if f.Tag.Get("required") == "true" {
+				if field.required {
 					return fmt.Errorf("query param %q is required", paramName)
 				}
 				continue
@@ -479,7 +503,7 @@ func decodeInput(r *http.Request, dst any, pathValue PathValueFn) error {
 		case "header":
 			values := r.Header.Values(paramName)
 			if len(values) == 0 {
-				if f.Tag.Get("required") == "true" {
+				if field.required {
 					return fmt.Errorf("header %q is required", paramName)
 				}
 				continue

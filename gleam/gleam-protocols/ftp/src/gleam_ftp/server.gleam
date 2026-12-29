@@ -17,6 +17,7 @@ pub type Entry {
 pub opaque type Session {
   Session(
     entries: Dict(String, Entry),
+    stored_bytes: Int,
     authenticate: fn(String, String) -> Bool,
     user: String,
     logged_in: Bool,
@@ -39,6 +40,7 @@ pub opaque type Session {
 pub fn new(authenticate: fn(String, String) -> Bool) -> Session {
   Session(
     dict.from_list([#("/", Directory)]),
+    0,
     authenticate,
     "",
     False,
@@ -165,20 +167,16 @@ fn put_virtual(
   data: BitArray,
 ) -> Result(Session, String) {
   use _ <- result.try(parent_exists(session, path))
-  use _ <- result.try(case dict.get(session.entries, path) {
+  // Keep the quota up to date without rescanning all files on every write.
+  use previous <- result.try(case dict.get(session.entries, path) {
     Ok(Directory) -> Error("cannot overwrite a directory")
-    _ -> Ok(Nil)
+    Ok(File(old)) -> Ok(bit_array.byte_size(old))
+    Error(_) -> Ok(0)
   })
+  let size = session.stored_bytes - previous + bit_array.byte_size(data)
   let entries = dict.insert(session.entries, path, File(data))
-  let size =
-    list.fold(dict.values(entries), 0, fn(n, e) {
-      case e {
-        File(b) -> n + bit_array.byte_size(b)
-        Directory -> n
-      }
-    })
   case size <= 16_777_216 && dict.size(entries) <= 1000 && path != "/" {
-    True -> Ok(Session(..session, entries: entries))
+    True -> Ok(Session(..session, entries: entries, stored_bytes: size))
     False -> Error("virtual filesystem quota exceeded")
   }
 }
@@ -550,12 +548,14 @@ fn path_command(
               }
             "DELE" ->
               case dict.get(session.entries, path) {
-                Ok(File(_)) ->
+                Ok(File(old)) ->
                   answer(
                     socket,
                     Session(
                       ..session,
                       entries: dict.delete(session.entries, path),
+                      stored_bytes: session.stored_bytes
+                        - bit_array.byte_size(old),
                     ),
                     250,
                     "Deleted",

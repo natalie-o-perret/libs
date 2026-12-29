@@ -13,8 +13,8 @@ import (
 const maxCellWidth = 48
 
 func renderRows(w io.Writer, tableTitle string, rows []map[string]any) error {
-	byteColumns := inferByteColumns(rows)
 	columns := collectColumns(rows)
+	byteColumns := inferUnits(rows, columns)
 	constants, columns := extractConstants(rows, columns)
 	sortColumns(rows, columns)
 	if len(columns) == 0 {

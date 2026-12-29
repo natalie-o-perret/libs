@@ -13,22 +13,32 @@ Decode :: [].{
 		(value, next) = parse(bytes, 0, 0)?
 		if (next == bytes.len()) Ok(value) else Err(TrailingBytes(next))
 	}
-}
 
-max_depth : U64
-max_depth = 64
+	## Carry the original top-level info range while validating every field.
+	metainfo : List(U8) -> Try((Value, List(U8)), Value.DecodeErr)
+	metainfo = |bytes| {
+		if bytes.first() != Ok('d') {
+			return decode(bytes).map_ok(|value| (value, []))
+		}
+		(value, end, (start, length)) = parse_dict(bytes, 1, 0, Dict.empty(), First, (0, 0))?
+		if end != bytes.len() {
+			return Err(TrailingBytes(end))
+		}
+		Ok((value, bytes.drop_first(start).take_first(length)))
+	}
+}
 
 ## Parse the value starting at `pos`, returning it and the offset right after it.
 parse : List(U8), U64, U64 -> Try((Value, U64), Value.DecodeErr)
 parse = |bytes, pos, depth|
-	if (depth > max_depth)
+	if (depth > 64)
 		Err(TooDeep(pos))
 	else
 		match bytes.get(pos) {
 			Err(OutOfBounds) => Err(UnexpectedEnd)
 			Ok('i') => Scalars.integer(bytes, pos + 1).map_ok(|(number, next)| (Integer(number), next))
 			Ok('l') => parse_list(bytes, pos + 1, depth, [])
-			Ok('d') => parse_dict(bytes, pos + 1, depth, Dict.empty(), First)
+			Ok('d') => parse_dict(bytes, pos + 1, depth, Dict.empty(), First, (0, 0)).map_ok(|(value, end, _)| (value, end))
 			Ok(byte) =>
 				if (Scalars.is_digit(byte))
 					Scalars.byte_string(bytes, pos).map_ok(|(string, next)| (ByteString(string), next))
@@ -46,10 +56,10 @@ parse_list = |bytes, pos, depth, items| match bytes.get(pos) {
 	}
 }
 
-parse_dict : List(U8), U64, U64, Dict(List(U8), Value), [First, After(List(U8))] -> Try((Value, U64), Value.DecodeErr)
-parse_dict = |bytes, pos, depth, entries, previous| match bytes.get(pos) {
+parse_dict : List(U8), U64, U64, Dict(List(U8), Value), [First, After(List(U8))], (U64, U64) -> Try((Value, U64, (U64, U64)), Value.DecodeErr)
+parse_dict = |bytes, pos, depth, entries, previous, info| match bytes.get(pos) {
 	Err(OutOfBounds) => Err(UnexpectedEnd)
-	Ok('e') => Ok((Dictionary(entries), pos + 1))
+	Ok('e') => Ok((Dictionary(entries), pos + 1, info))
 	Ok(byte) =>
 		if (Scalars.is_digit(byte).not())
 			Err(UnexpectedByte(pos))
@@ -63,7 +73,8 @@ parse_dict = |bytes, pos, depth, entries, previous| match bytes.get(pos) {
 				Err(UnsortedKeys(pos))
 			else {
 				(item, next) = parse(bytes, after_key, depth + 1)?
-				parse_dict(bytes, next, depth, entries.insert(key, item), After(key))
+				range = if (depth == 0 and key == ['i', 'n', 'f', 'o']) (after_key, next - after_key) else info
+				parse_dict(bytes, next, depth, entries.insert(key, item), After(key), range)
 			}
 		}
 }

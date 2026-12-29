@@ -32,6 +32,24 @@ date. For untrusted inputs, run decoders in a restricted environment with
 resource limits. The limits below cover returned data and elapsed time.
 Codec and archive libraries may allocate more memory internally.
 
+### Optional low-latency CLI
+
+On Linux with FFmpeg 6 or 7, build [libs-preview](../tools/preview/main.c)
+to inspect and decode in one process. Keep the FFmpeg tools installed.
+
+```sh
+sudo apt-get install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev
+bash tools/preview/build.sh "$HOME/.local/bin/libs-preview"
+export LIBS_PREVIEW=1
+```
+
+All five CLIs now use this helper for metadata, packed RGB conversion and
+16-bit little-endian PCM WAV previews. Streams requiring filters or resampling
+return to the usual FFmpeg path. Invalid files and tool failures still fail.
+Each command starts its language runtime and checks the local path.
+The library functions and archive commands retain their existing backends.
+Unset `LIBS_PREVIEW` to use the original CLI path. CI runs both configurations.
+
 ## Common operations
 
 | File type | Tested formats |

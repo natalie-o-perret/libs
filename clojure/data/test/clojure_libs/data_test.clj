@@ -28,6 +28,11 @@
     (is (= {"b" 10 "a" [30]} (assoc-in result ["a" 0] 30)))
     (is (= {"b" 1 "a" [2]} original))))
 
+(deftest transform-all-vector-types
+  (doseq [input [(vector-of :int 1 2) (first {:k "hello"}) (subvec [0 1 2] 1)]]
+    (is (= [[0 (first input)] [1 (second input)]]
+           (data/transform input (fn [path v] (if (seq path) [(peek path) v] v)))))))
+
 (deftest callback-exceptions-propagate-unchanged
   (let [failure (ex-info "stop" {})
         calls (atom 0)]

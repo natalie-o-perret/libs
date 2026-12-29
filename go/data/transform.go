@@ -4,16 +4,17 @@ package data
 // each value after transforming its descendants. Map keys are visited in
 // lexical order and slice elements in index order.
 func Transform(value any, transform TransformFunc) (any, error) {
-	active := make(map[containerID]bool)
+	var active ancestors
 
 	var apply func(Path, any) (any, error)
 	apply = func(path Path, value any) (any, error) {
 		if id, container := identify(value); container {
-			if active[id] {
+			if !active.enter(id, len(path)) {
 				return nil, ErrRecursive
 			}
-			active[id] = true
-			defer delete(active, id)
+			if len(path) >= len(active.first) {
+				defer delete(active.deep, id)
+			}
 		}
 
 		transformed := value
@@ -21,7 +22,8 @@ func Transform(value any, transform TransformFunc) (any, error) {
 		case map[string]any:
 			if value != nil {
 				clone := make(map[string]any, len(value))
-				for _, key := range sortedKeys(value) {
+				var keys [8]string
+				for _, key := range appendSortedKeys(keys[:0], value) {
 					child, err := apply(childPath(path, key), value[key])
 					if err != nil {
 						return nil, err

@@ -147,11 +147,14 @@ static int32_t decode(const uint8_t *pixels, size_t pixels_len,
     options = ZXing_ReaderOptions_new();
     if (!image || !options)
         goto done;
+    /* Stop at one symbol unless it is an unsupported variant. */
+    int normal_limit = ZXing_ReaderOptions_getMaxNumberOfSymbols(options);
     ZXing_ReaderOptions_setFormats(options, formats, 12);
     ZXing_ReaderOptions_setTryHarder(options, true);
     ZXing_ReaderOptions_setTextMode(options, ZXing_TextMode_Plain);
-    for (int pure = 0; pure <= 1; ++pure) {
-        ZXing_ReaderOptions_setIsPure(options, pure != 0);
+    for (int pass = 0; pass < 3; ++pass) {
+        ZXing_ReaderOptions_setMaxNumberOfSymbols(options, pass == 0 ? 1 : normal_limit);
+        ZXing_ReaderOptions_setIsPure(options, pass == 2);
         barcodes = ZXing_ReadBarcodes(image, options);
         if (!barcodes)
             goto done;
@@ -209,6 +212,8 @@ static int32_t decode(const uint8_t *pixels, size_t pixels_len,
             status = OK;
             goto done;
         }
+        /* An empty first scan needs only the pure-image fallback. */
+        if (pass == 0 && !ZXing_Barcodes_size(barcodes)) ++pass;
         ZXing_Barcodes_delete(barcodes);
         barcodes = NULL;
     }

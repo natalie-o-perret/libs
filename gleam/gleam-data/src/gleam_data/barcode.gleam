@@ -584,18 +584,16 @@ fn ascii_digits(text: BitArray, acc: List(Int)) -> Result(List(Int), String) {
 }
 
 fn checksum(digits: List(Int)) -> Int {
-  let sum =
-    digits
-    |> list.reverse
-    |> list.index_map(fn(n, i) {
-      n
-      * case i % 2 {
-        0 -> 3
-        _ -> 1
-      }
-    })
-    |> int.sum
-  { 10 - sum % 10 } % 10
+  let total = checksum_sum(list.reverse(digits), 0)
+  { 10 - total % 10 } % 10
+}
+
+fn checksum_sum(reversed: List(Int), sum: Int) -> Int {
+  case reversed {
+    [a, b, ..rest] -> checksum_sum(rest, sum + 3 * a + b)
+    [last] -> sum + 3 * last
+    [] -> sum
+  }
 }
 
 fn checked(text: String, length: Int) -> Result(List(Int), String) {
@@ -619,21 +617,19 @@ fn at(items: List(a), index: Int) -> a {
 // EAN L and R modules are complements. Keep the two forms together so
 // encoding and decoding use the same patterns without rebuilding strings.
 fn ean_patterns(digit: Int) -> #(String, String) {
-  at(
-    [
-      #("0001101", "1110010"),
-      #("0011001", "1100110"),
-      #("0010011", "1101100"),
-      #("0111101", "1000010"),
-      #("0100011", "1011100"),
-      #("0110001", "1001110"),
-      #("0101111", "1010000"),
-      #("0111011", "1000100"),
-      #("0110111", "1001000"),
-      #("0001011", "1110100"),
-    ],
-    digit,
-  )
+  case digit {
+    0 -> #("0001101", "1110010")
+    1 -> #("0011001", "1100110")
+    2 -> #("0010011", "1101100")
+    3 -> #("0111101", "1000010")
+    4 -> #("0100011", "1011100")
+    5 -> #("0110001", "1001110")
+    6 -> #("0101111", "1010000")
+    7 -> #("0111011", "1000100")
+    8 -> #("0110111", "1001000")
+    9 -> #("0001011", "1110100")
+    _ -> panic as "invalid EAN digit"
+  }
 }
 
 fn left(digit: Int) -> String {

@@ -28,16 +28,30 @@ func (a *identifierAnonymizer) string(value string, force bool) (string, error) 
 	if value == "" {
 		return value, nil
 	}
+	var generate func(string) (string, error)
 	switch {
 	case len(value) == 36 && uuidPattern.MatchString(value):
-		return a.mapped("string:"+value, func() (string, error) { return a.randomUUID(value) })
+		generate = a.randomUUID
 	case hexIdentifier(value):
-		return a.mapped("string:"+value, func() (string, error) { return a.randomHex(value) })
+		generate = a.randomHex
 	case force:
-		return a.mapped("string:"+value, func() (string, error) { return a.randomLike(value) })
+		generate = a.randomLike
 	default:
 		return value, nil
 	}
+	// Check eligibility before reusing a forced field's replacement.
+	if previous, ok := a.text[value]; ok {
+		return previous, nil
+	}
+	replacement, err := generate(value)
+	if err != nil {
+		return "", err
+	}
+	if a.text == nil {
+		a.text = make(map[string]string)
+	}
+	a.text[value] = replacement
+	return replacement, nil
 }
 
 func (a *identifierAnonymizer) mapped(key string, generate func() (string, error)) (string, error) {

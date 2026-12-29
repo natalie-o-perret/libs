@@ -27,6 +27,8 @@ func formatMetadata(metadata map[string]any, byteColumns map[string]bool) string
 	return strings.Join(parts, "  ")
 }
 
+var flattenWhitespace = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ")
+
 func cell(column string, value any, byteColumns map[string]bool) string {
 	if byteColumns[column] {
 		if n, ok := number(value); ok {
@@ -58,7 +60,9 @@ func cell(column string, value any, byteColumns map[string]bool) string {
 	default:
 		result = fmt.Sprint(value)
 	}
-	result = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(result)
+	if strings.ContainsAny(result, "\n\r\t") {
+		result = flattenWhitespace.Replace(result)
+	}
 	return result
 }
 

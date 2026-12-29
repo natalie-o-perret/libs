@@ -57,3 +57,9 @@
     (is (thrown? clojure.lang.ExceptionInfo (ftp/format-port host port))))
   (is (thrown? clojure.lang.ExceptionInfo (ftp/format-eprt 3 "::1" 21)))
   (is (thrown? clojure.lang.ExceptionInfo (ftp/parse-pasv-reply {:code 229 :text "(127,0,0,1,1,1)"}))))
+
+(deftest epsv-port-boundaries
+  (doseq [[text port] [["(!!!00001!)" 1] ["(~~~65535)" 65535] ["(111121)" 12]]]
+    (is (= port (ftp/parse-epsv-reply {:code 229 :text text}))))
+  (doseq [text ["(!!!０!)" "(|||000001|)" "(|||+1|)" "(|||1|)\r" "(  12 )"]]
+    (is (thrown? clojure.lang.ExceptionInfo (ftp/parse-epsv-reply {:code 229 :text text})))))

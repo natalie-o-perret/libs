@@ -79,3 +79,26 @@ func TestManyModesAndNoChanges(t *testing.T) {
 		t.Fatal("expected nil changes")
 	}
 }
+
+type anyFlags struct{ mode.ChannelValidator }
+
+func (anyFlags) Type(rune) mode.ModeType { return mode.TypeFlag }
+
+func TestCloneFlagsAndLazyStorage(t *testing.T) {
+	var original mode.Set
+	original.Apply(irc.ParseModeString("+mø", nil), anyFlags{})
+	clone := original.Clone()
+	clone.Apply(irc.ParseModeString("-mø", nil), anyFlags{})
+	clone.Apply(irc.ParseModeString("+kb", []string{"secret", "nick!*@*"}), mode.ChannelValidator{})
+	for _, flag := range "mø" {
+		if !original.Has(flag) || clone.Has(flag) {
+			t.Fatal("shared flags")
+		}
+	}
+	if key, ok := clone.Arg('k'); !ok || key != "secret" {
+		t.Fatal("missing key")
+	}
+	if len(clone.List('b')) != 1 || len(original.List('b')) != 0 {
+		t.Fatal("ban list")
+	}
+}

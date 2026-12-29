@@ -42,8 +42,11 @@ func (p *Plain) Name() string { return "PLAIN" }
 
 // Next returns the PLAIN response: \x00user\x00pass.
 func (p *Plain) Next(_ []byte) ([]byte, bool, error) {
-	resp := p.AuthzID + "\x00" + p.Username + "\x00" + p.Password
-	return []byte(resp), true, nil
+	resp := make([]byte, len(p.AuthzID)+len(p.Username)+len(p.Password)+2)
+	cursor := copy(resp, p.AuthzID) + 1
+	cursor += copy(resp[cursor:], p.Username) + 1
+	copy(resp[cursor:], p.Password)
+	return resp, true, nil
 }
 
 // ---------------------------------------------------------------------------

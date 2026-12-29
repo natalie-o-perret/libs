@@ -138,3 +138,9 @@ pub fn audio(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails {
     if bytes.len() % stride != 0 { fail Error.InvalidData }
     move bytes
 }
+
+/// Empty success means this stream needs the normal FFmpeg filters.
+pub fn preview(operation: str, path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { Error, std.sys.IoError } {
+    let limit = if operation == "info" { 1048576u64 } else { 134217728u64 }
+    capture(command("libs-preview", [operation.clone(), local_file(path)?]), limit)?
+}

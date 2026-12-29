@@ -9,6 +9,7 @@ import gleam/string
 import gleam_media as media
 import gleam_media/archive
 import gleam_media/error.{type Error, InvalidArguments, InvalidIndex}
+import gleam_media/internal/local_file
 
 @external(erlang, "gleam_media_ffi", "args")
 fn args() -> List(String)
@@ -19,8 +20,29 @@ fn write(bytes: BitArray) -> Nil
 @external(erlang, "gleam_media_ffi", "fail")
 fn fail(reason: Error) -> Nil
 
+@external(erlang, "gleam_media_ffi", "preview_enabled")
+fn preview_enabled() -> Bool
+
+fn dispatch(arguments: List(String), preview: Bool) -> Result(BitArray, Error) {
+  case arguments, preview {
+    [op, path], True if op == "info" || op == "frame" || op == "audio" -> {
+      use file <- result.try(local_file.resolve(path))
+      let limit = case op {
+        "info" -> 1_048_576
+        _ -> 134_217_728
+      }
+      use data <- result.try(local_file.run("libs-preview", [op, file], limit))
+      case data {
+        <<>> -> run(arguments)
+        _ -> Ok(data)
+      }
+    }
+    _, _ -> run(arguments)
+  }
+}
+
 pub fn main() {
-  case run(args()) {
+  case dispatch(args(), preview_enabled()) {
     Ok(bytes) -> write(bytes)
     Error(reason) -> fail(reason)
   }

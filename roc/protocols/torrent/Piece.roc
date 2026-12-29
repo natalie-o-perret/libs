@@ -45,17 +45,19 @@ Piece := { index : U32, hash : List(U8), length : U64, blocks : List([Missing, R
 	## The piece's bytes, once every block is in and their SHA-1 is right.
 	verify : Piece -> Try(List(U8), [Incomplete, HashMismatch])
 	verify = |piece| {
-		data = piece.blocks.join_map(
-			|status| match status {
-				Stored(bytes) => bytes
-				_ => []
-			},
-		)
-		match (Piece.is_complete(piece), Sha1.hash(data) == piece.hash) {
-			(False, _) => Err(Incomplete)
-			(True, False) => Err(HashMismatch)
-			(True, True) => Ok(data)
+		if !Piece.is_complete(piece) {
+			return Err(Incomplete)
 		}
+		data = match piece.blocks {
+			[Stored(only)] => only
+			_ => piece.blocks.join_map(
+				|block| match block {
+					Stored(bytes) => bytes
+					_ => []
+				},
+			)
+		}
+		if (Sha1.hash(data) == piece.hash) Ok(data) else Err(HashMismatch)
 	}
 
 	is_eq : Piece, Piece -> Bool

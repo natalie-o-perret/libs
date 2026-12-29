@@ -242,3 +242,17 @@
       (finally
         (doseq [file (.listFiles directory)] (.delete file))
         (.delete directory)))))
+
+(deftest method-index-preserves-head-precedence-and-allow
+  (let [handler (api/router {:info info
+                             :routes [{:method :get :path "/items/{id}"
+                                       :parameters [{:name "id" :in :path}]
+                                       :handler (fn [_ data] data)}
+                                      {:method :head :path "/items/live" :status 202
+                                       :handler (constantly {})}
+                                      {:method :delete :path "/items/live"
+                                       :handler (constantly nil)}]})]
+    (is (= {:id "a+b+c"} (response-body (handler (request :get "/items/a+b%2Bc")))))
+    (is (= 202 (:status (handler (request :head "/items/live")))))
+    (is (= 200 (:status (handler (request :head "/items/other")))))
+    (is (= "DELETE, GET, HEAD" (get-in (handler (request :post "/items/live")) [:headers "Allow"])))))

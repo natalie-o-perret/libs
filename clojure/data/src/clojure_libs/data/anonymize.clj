@@ -11,7 +11,7 @@
 (def ^:private hex-pattern #"(?i)^[0-9a-f]{16,}$")
 
 (defn identifier-name? [name]
-  (let [name (internal/key-string name)
+  (let [^String name (internal/key-string name)
         lower (str/lower-case name)]
     (boolean
      (some (fn [suffix]
@@ -94,13 +94,16 @@
       (throw (ex-info "Incompatible decimal identifier shape" {})))
     restored))
 
+;; SecureRandom is thread safe. Replacement maps stay local to each call.
+(def ^:private random-source (SecureRandom.))
+
 (defn identifiers
   "Copy maps and vectors, anonymising identifier names, UUIDs and long hex strings.
   Equal typed values share replacements for this call. This is not full redaction."
   [value]
-  (let [random (SecureRandom.)
-        replacements (atom {})
-        used (atom #{})]
+  (let [random random-source
+        replacements (volatile! {})
+        used (volatile! #{})]
     (letfn [(mapped [original generate]
               (let [key [(class original) original]]
                 (if-let [entry (find @replacements key)]
@@ -114,8 +117,8 @@
                               (and (decimal? original) (zero? candidate) (> (decimal-digits original) 1))
                               (and (number? original) (neg? original) (not (neg? candidate))))
                         (recur (inc attempt))
-                        (do (swap! replacements assoc key candidate)
-                            (swap! used conj target)
+                        (do (vswap! replacements assoc key candidate)
+                            (vswap! used conj target)
                             candidate)))))))
             (anonymous-string [s force?]
               (cond
@@ -126,7 +129,7 @@
                 (mapped s #(random-like random s))
                 :else s))
             (step [path value]
-              (let [name (last (filter #(or (string? %) (keyword? %)) path))
+              (let [name (some #(when (or (string? %) (keyword? %)) %) (rseq path))
                     force? (and name (identifier-name? name))]
                 (cond
                   (map? value)

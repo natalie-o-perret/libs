@@ -47,34 +47,30 @@ pub fn parse_handshake(
 pub fn decode(data: BitArray) -> Result(#(Message, BitArray), String) {
   case data {
     <<0:32, rest:bits>> -> Ok(#(KeepAlive, rest))
-    <<size:32, body:bytes-size(size), rest:bits>> if size <= 1_048_576 -> {
-      use message <- result.try(parse_body(body))
-      Ok(#(message, rest))
-    }
-    _ -> Error("truncated or oversized peer message")
-  }
-}
-
-fn parse_body(body: BitArray) -> Result(Message, String) {
-  case body {
-    <<0>> -> Ok(Choke)
-    <<1>> -> Ok(Unchoke)
-    <<2>> -> Ok(Interested)
-    <<3>> -> Ok(NotInterested)
-    <<4, index:32>> -> Ok(Have(index))
-    <<5, data:bits>> -> Ok(Bitfield(data))
-    <<6, index:32, begin:32, size:32>> if size > 0 && size <= 16_384 ->
-      Ok(Request(index, begin, size))
-    <<7, index:32, begin:32, data:bits>> ->
-      case
-        bit_array.byte_size(data) > 0 && bit_array.byte_size(data) <= 16_384
-      {
-        True -> Ok(Piece(index, begin, data))
+    <<1:32, 0, rest:bits>> -> Ok(#(Choke, rest))
+    <<1:32, 1, rest:bits>> -> Ok(#(Unchoke, rest))
+    <<1:32, 2, rest:bits>> -> Ok(#(Interested, rest))
+    <<1:32, 3, rest:bits>> -> Ok(#(NotInterested, rest))
+    <<5:32, 4, index:32, rest:bits>> -> Ok(#(Have(index), rest))
+    <<13:32, 6, index:32, begin:32, size:32, rest:bits>>
+      if size > 0 && size <= 16_384
+    -> Ok(#(Request(index, begin, size), rest))
+    <<13:32, 8, index:32, begin:32, size:32, rest:bits>>
+      if size > 0 && size <= 16_384
+    -> Ok(#(Cancel(index, begin, size), rest))
+    <<size:32, 5, data:bytes-size({ size - 1 }), rest:bits>>
+      if size <= 1_048_576
+    -> Ok(#(Bitfield(data), rest))
+    <<size:32, 7, index:32, begin:32, data:bytes-size({ size - 9 }), rest:bits>>
+      if size <= 1_048_576
+    ->
+      case size > 9 && size <= 16_393 {
+        True -> Ok(#(Piece(index, begin, data), rest))
         False -> Error("invalid piece block size")
       }
-    <<8, index:32, begin:32, size:32>> if size > 0 && size <= 16_384 ->
-      Ok(Cancel(index, begin, size))
-    _ -> Error("invalid peer message")
+    <<size:32, _:bytes-size(size), _:bits>> if size <= 1_048_576 ->
+      Error("invalid peer message")
+    _ -> Error("truncated or oversized peer message")
   }
 }
 

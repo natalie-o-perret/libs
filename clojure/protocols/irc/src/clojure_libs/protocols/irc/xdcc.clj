@@ -8,8 +8,10 @@
 (defn parse-size [s]
   (if-let [[_ value unit] (re-matches #"(?i)\s*([0-9]+(?:\.[0-9]+)?)\s*([KMG]?)(?:B)?\s*" s)]
     (try
-      (let [n (* (bigdec value) (get {"K" 1024 "M" 1048576 "G" 1073741824} (str/upper-case unit) 1))]
-        (if (<= 0 n Long/MAX_VALUE) (long n) -1))
+      (if (and (empty? unit) (not (str/includes? value ".")))
+        (Long/parseLong value)
+        (let [n (* (bigdec value) (get {"K" 1024 "M" 1048576 "G" 1073741824} (str/upper-case unit) 1))]
+          (if (<= 0 n Long/MAX_VALUE) (long n) -1)))
       (catch Exception _ -1)) -1))
 
 (defn parse-list-notice [line]

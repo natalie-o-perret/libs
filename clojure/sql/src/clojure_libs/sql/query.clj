@@ -22,8 +22,9 @@
                                             Statement/RETURN_GENERATED_KEYS
                                             Statement/NO_GENERATED_KEYS)))]
     (try
-      (doseq [[index value] (map-indexed vector (rest sql-params))]
-        (.setObject statement (int (inc index)) value))
+      (dotimes [offset (dec (count sql-params))]
+        (let [index (inc offset)]
+          (.setObject statement (int index) (nth sql-params index))))
       statement
       (catch Throwable error
         (try (.close statement) (catch Throwable close-error (.addSuppressed error close-error)))

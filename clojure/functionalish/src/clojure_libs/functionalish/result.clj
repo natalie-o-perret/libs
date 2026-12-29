@@ -61,10 +61,13 @@
 (defn traverse
   "Apply f in source order, stopping before the element after the first Err."
   [f items]
-  (reduce (fn [acc item]
-            (let [r (f item)]
-              (if (err? r) (reduced r)
-                  (ok (conj (:value acc) (:value r))))))
-          (ok []) items))
+  (let [result (reduce (fn [values item]
+                         (let [r (f item)]
+                           (if (err? r) (reduced r)
+                               (conj! values (:value r)))))
+                       (transient []) items)]
+    (if (instance? clojure.lang.ITransientVector result)
+      (ok (persistent! result))
+      result)))
 
 (defn sequence [results] (traverse identity results))

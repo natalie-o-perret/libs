@@ -9,7 +9,18 @@
            [java.security MessageDigest]))
 
 (defn escape-html [value]
-  (str/escape (str value) {\& "&amp;" \< "&lt;" \> "&gt;" \" "&quot;" \' "&#39;"}))
+  (let [^String s (str value)
+        out (StringBuilder. (.length s))]
+    (dotimes [i (.length s)]
+      (let [c (.charAt s i)]
+        (case (int c)
+          38 (.append out "&amp;")
+          60 (.append out "&lt;")
+          62 (.append out "&gt;")
+          34 (.append out "&quot;")
+          39 (.append out "&#39;")
+          (.append out c))))
+    (.toString out)))
 
 (defn script-json
   "JSON safe inside an HTML script element, including closing tags and JS line separators."

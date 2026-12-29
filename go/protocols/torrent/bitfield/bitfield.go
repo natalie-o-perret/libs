@@ -41,6 +41,14 @@ func (b Bitfield) Set(i int) {
 func (b Bitfield) Count() int {
 	n := 0
 	// Population count is independent of the wire bit order.
+	// Group words to amortise the loop and the CPU feature check.
+	for len(b) >= 32 {
+		n += bits.OnesCount64(binary.LittleEndian.Uint64(b))
+		n += bits.OnesCount64(binary.LittleEndian.Uint64(b[8:]))
+		n += bits.OnesCount64(binary.LittleEndian.Uint64(b[16:]))
+		n += bits.OnesCount64(binary.LittleEndian.Uint64(b[24:]))
+		b = b[32:]
+	}
 	for len(b) >= 8 {
 		n += bits.OnesCount64(binary.LittleEndian.Uint64(b))
 		b = b[8:]

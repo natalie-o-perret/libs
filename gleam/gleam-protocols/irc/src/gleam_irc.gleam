@@ -21,16 +21,10 @@ pub fn message(command: String, params: List(String)) -> Message {
   Message([], None, command, params)
 }
 
-fn strip_line_end(text: String) -> String {
-  case string.ends_with(text, "\r\n") {
-    True -> string.drop_end(text, 1)
-    False ->
-      case string.ends_with(text, "\n") {
-        True -> string.drop_end(text, 1)
-        False -> text
-      }
-  }
-}
+// CRLF forms one grapheme, but framing is byte-oriented. Slice only
+// after checking the suffix, so the resulting binary is still valid UTF-8.
+@external(erlang, "irc_transport_ffi", "strip_line_end")
+fn strip_line_end(text: String) -> String
 
 fn trim_spaces(text: String) -> String {
   case text {
@@ -70,10 +64,10 @@ pub fn parse(raw: String) -> Result(Message, String) {
     _ -> Ok(#(None, tagged.1))
   })
   let pair = token(sourced.1)
-  use _ <- result.try(valid_command(pair.0))
+  use command <- result.try(valid_command(pair.0))
   let params = parameters(pair.1)
   case list.length(params) <= 15 {
-    True -> Ok(Message(tagged.0, sourced.0, string.uppercase(pair.0), params))
+    True -> Ok(Message(tagged.0, sourced.0, command, params))
     False -> Error("more than 15 IRC parameters")
   }
 }
@@ -131,26 +125,28 @@ fn forbidden_byte(bytes: BitArray) -> Bool {
   }
 }
 
-fn valid_command(command: String) -> Result(Nil, String) {
-  let valid = case bit_array.from_string(command) {
-    <<>> -> False
+// Validate the command and note whether it needs case conversion in one scan.
+fn valid_command(command: String) -> Result(String, String) {
+  case bit_array.from_string(command) {
+    <<>> -> Error("invalid IRC command")
     <<a, b, c>>
       if a >= 48 && a <= 57 && b >= 48 && b <= 57 && c >= 48 && c <= 57
-    -> True
-    bytes -> ascii_letters(bytes)
-  }
-  case valid {
-    True -> Ok(Nil)
-    False -> Error("invalid IRC command")
+    -> Ok(command)
+    bytes -> ascii_letters(bytes, command, False)
   }
 }
 
-fn ascii_letters(bytes: BitArray) -> Bool {
+fn ascii_letters(
+  bytes: BitArray,
+  command: String,
+  lower: Bool,
+) -> Result(String, String) {
   case bytes {
-    <<>> -> True
-    <<c, rest:bits>> if { c >= 65 && c <= 90 } || { c >= 97 && c <= 122 } ->
-      ascii_letters(rest)
-    _ -> False
+    <<>> if lower -> Ok(string.uppercase(command))
+    <<>> -> Ok(command)
+    <<c, rest:bits>> if c >= 65 && c <= 90 -> ascii_letters(rest, command, lower)
+    <<c, rest:bits>> if c >= 97 && c <= 122 -> ascii_letters(rest, command, True)
+    _ -> Error("invalid IRC command")
   }
 }
 
@@ -229,7 +225,7 @@ fn escape(text: String) -> String {
 }
 
 pub fn format(message: Message) -> Result(String, String) {
-  use _ <- result.try(valid_command(message.command))
+  use command <- result.try(valid_command(message.command))
   let tags = case message.tags {
     [] -> ""
     tags ->
@@ -248,9 +244,7 @@ pub fn format(message: Message) -> Result(String, String) {
   let params = format_params(message.params)
   let raw = tags <> source <> message.command <> params
   use parsed <- result.try(parse(raw))
-  case
-    parsed == Message(..message, command: string.uppercase(message.command))
-  {
+  case parsed == Message(..message, command: command) {
     True -> Ok(raw <> "\r\n")
     False -> Error("message contains ambiguous or invalid tokens")
   }

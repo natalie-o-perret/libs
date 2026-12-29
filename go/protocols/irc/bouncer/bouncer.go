@@ -699,17 +699,19 @@ func (ds *DownstreamSession) run() {
 				ds.send(&irc.Message{Command: irc.NOTICE, Params: []string{ds.nick, "Upstream offline, message not sent"}})
 				continue
 			}
-			upstream := msg.Clone()
-			upstream.Prefix = nil
-			upstream.Tags = make(irc.Tags)
-			if ds.caps[irc.CapMessageTags] {
-				for tag, value := range msg.Tags {
-					if strings.HasPrefix(tag, "+") {
-						upstream.Tags[tag] = value
+			// Parse returned a private message. Sanitise it in place before
+			// passing ownership to the upstream client.
+			msg.Prefix = nil
+			if !ds.caps[irc.CapMessageTags] {
+				msg.Tags = nil
+			} else {
+				for tag := range msg.Tags {
+					if !strings.HasPrefix(tag, "+") {
+						delete(msg.Tags, tag)
 					}
 				}
 			}
-			if err := ds.network.client.Send(upstream); err != nil {
+			if err := ds.network.client.Send(msg); err != nil {
 				ds.send(&irc.Message{Command: irc.NOTICE, Params: []string{ds.nick, "Upstream write failed"}})
 			}
 		}

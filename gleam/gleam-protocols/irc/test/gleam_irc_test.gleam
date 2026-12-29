@@ -253,3 +253,15 @@ pub fn loopback_test() {
   })
   |> should.equal(Ok(Nil))
 }
+
+pub fn line_end_credentials_and_pack_boundaries_test() {
+  gleam_irc.parse("pInG\r\n") |> should.equal(Ok(gleam_irc.message("PING", [])))
+  gleam_irc.parse("PING\r\r\n") |> should.be_error
+  let assert Ok([first, "+"]) =
+    sasl.plain("", "a", string.repeat("x", 297), True)
+  string.length(first) |> should.equal(400)
+  sasl.plain("", "a", "x\u{0}y", True) |> should.be_error
+  dcc.parse_send("x\\path 1 1 2") |> should.be_error
+  xdcc.parse_notice(" #2 1x [1.5k] café  ")
+  |> should.equal(Ok(xdcc.Pack(2, 1, 1536, "café")))
+}

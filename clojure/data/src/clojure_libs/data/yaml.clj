@@ -16,8 +16,8 @@
            [org.yaml.snakeyaml.composer Composer]
            [org.yaml.snakeyaml.constructor Construct SafeConstructor]
            [org.yaml.snakeyaml.emitter Emitter]
-           [org.yaml.snakeyaml.events CollectionEndEvent CollectionStartEvent CommentEvent DocumentEndEvent DocumentStartEvent ImplicitTuple MappingStartEvent ScalarEvent SequenceStartEvent StreamEndEvent]
-           [org.yaml.snakeyaml.nodes MappingNode NodeId NodeTuple ScalarNode SequenceNode Tag]
+           [org.yaml.snakeyaml.events Event CollectionEndEvent CollectionStartEvent CommentEvent DocumentEndEvent DocumentStartEvent ImplicitTuple MappingStartEvent ScalarEvent SequenceStartEvent StreamEndEvent]
+           [org.yaml.snakeyaml.nodes Node MappingNode NodeId NodeTuple ScalarNode SequenceNode Tag]
            [org.yaml.snakeyaml.parser Parser ParserImpl]
            [org.yaml.snakeyaml.reader StreamReader]
            [org.yaml.snakeyaml.representer Representer]
@@ -160,9 +160,9 @@
       (and (= tag Tag/FLOAT) (= resolved Tag/INT) (instance? Long result)) (double result)
       :else (throw (ex-info "YAML scalar does not match its explicit tag" {:value value :tag (str tag)})))))
 
-(defn- constructor [loading]
+(defn- constructor ^SafeConstructor [loading]
   (proxy [SafeConstructor] [loading]
-    (getConstructor [node]
+    (getConstructor [^Node node]
       (let [tag (.getTag node)]
         (when-not (allowed-tags tag)
           (throw (ex-info "YAML custom tags are not allowed" {:tag (str tag)})))
@@ -188,7 +188,7 @@
     (.setMaxAliasesForCollections 0) (.setNestingDepthLimit 50)
     (.setCodePointLimit internal/max-input-chars) (.setProcessComments comments?)))
 
-(defn- codec []
+(defn- codec ^Yaml []
   (let [loading (loading-options false)
         output (dumping false)]
     (Yaml. (constructor loading) (Representer. output) output loading (resolver))))
@@ -234,10 +234,10 @@
 
 (defn- untyped-tag-event [event]
   (cond
-    (and (instance? ScalarEvent event) (= "!" (.getTag event)))
+    (and (instance? ScalarEvent event) (= "!" (.getTag ^ScalarEvent event)))
     (ScalarEvent. (.getAnchor event) nil (ImplicitTuple. (.isPlain event) (not (.isPlain event))) (.getValue event)
                   (.getStartMark event) (.getEndMark event) (.getScalarStyle event))
-    (and (instance? CollectionStartEvent event) (= "!" (.getTag event)))
+    (and (instance? CollectionStartEvent event) (= "!" (.getTag ^CollectionStartEvent event)))
     (if (instance? MappingStartEvent event)
       (MappingStartEvent. (.getAnchor event) nil true (.getStartMark event) (.getEndMark event) (.getFlowStyle event))
       (SequenceStartEvent. (.getAnchor event) nil true (.getStartMark event) (.getEndMark event) (.getFlowStyle event)))
@@ -283,7 +283,7 @@
         loading (loading-options false)
         remaining (volatile! (seq (parse-events text loading)))
         parser (reify Parser
-                 (checkEvent [_ id] (boolean (some-> (first @remaining) (.is id))))
+                 (checkEvent [_ id] (boolean (when-let [^Event event (first @remaining)] (.is event id))))
                  (peekEvent [_] (first @remaining))
                  (getEvent [_] (let [event (first @remaining)] (vswap! remaining next) event)))
         loading-constructor (doto (constructor loading) (.setAllowDuplicateKeys false))]

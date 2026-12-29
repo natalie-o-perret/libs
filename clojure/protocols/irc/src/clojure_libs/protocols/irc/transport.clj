@@ -178,37 +178,37 @@
       (.bind listener (InetSocketAddress. ^String bind (int port)))
       (catch Exception e (.close listener) (throw e)))
     (reset! (:thread server)
-            (thread! "irc-listener"
-                     (fn []
-                       (try
-                         (while @running?
-                           (let [socket (.accept listener) id (str (java.util.UUID/randomUUID))]
-                             (if (>= (count @peers) max-clients)
-                               (.close socket)
-                               (do
-                                 (swap! peers assoc id {:socket socket})
-                                 (thread! "irc-session"
-                                          (fn []
-                                            (try
-                                              (when-not @running? (throw (SocketException. "Listener stopped")))
-                                              (when (instance? SSLSocket socket)
-                                                (.setSoTimeout socket (int handshake-timeout-ms))
-                                                (.startHandshake ^SSLSocket socket))
-                                              (let [peer (assoc (peer socket config) :id id :tls? (instance? SSLSocket socket))]
-                                                (try
-                                                  (swap! peers assoc id peer)
-                                                  (when @running? (handle peer))
-                                                  (catch Exception e (close-peer! peer) (throw e))
-                                                  (finally
-                                                    (when @(:draining? peer) @(:closed peer))
-                                                    (close-peer! peer))))
-                                              (catch Exception _)
-                                              (finally
-                                                (.close socket)
-                                                (swap! peers dissoc id)))))))))
-                         (catch SocketException e (when @running? (deliver done e)))
-                         (catch Exception e (deliver done e))
-                         (finally (deliver done :stopped))))))
+            (.start (.name (Thread/ofVirtual) "irc-listener")
+                    ^Runnable (fn []
+                                (try
+                                  (while @running?
+                                    (let [socket (.accept listener) id (str (java.util.UUID/randomUUID))]
+                                      (if (>= (count @peers) max-clients)
+                                        (.close socket)
+                                        (do
+                                          (swap! peers assoc id {:socket socket})
+                                          (thread! "irc-session"
+                                                   (fn []
+                                                     (try
+                                                       (when-not @running? (throw (SocketException. "Listener stopped")))
+                                                       (when (instance? SSLSocket socket)
+                                                         (.setSoTimeout socket (int handshake-timeout-ms))
+                                                         (.startHandshake ^SSLSocket socket))
+                                                       (let [peer (assoc (peer socket config) :id id :tls? (instance? SSLSocket socket))]
+                                                         (try
+                                                           (swap! peers assoc id peer)
+                                                           (when @running? (handle peer))
+                                                           (catch Exception e (close-peer! peer) (throw e))
+                                                           (finally
+                                                             (when @(:draining? peer) @(:closed peer))
+                                                             (close-peer! peer))))
+                                                       (catch Exception _)
+                                                       (finally
+                                                         (.close socket)
+                                                         (swap! peers dissoc id)))))))))
+                                  (catch SocketException e (when @running? (deliver done e)))
+                                  (catch Exception e (deliver done e))
+                                  (finally (deliver done :stopped))))))
     (assoc server :port (.getLocalPort listener))))
 
 (defn stop! [server]

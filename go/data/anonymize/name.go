@@ -7,6 +7,9 @@ import (
 )
 
 func identifierName(name string) bool {
+	if len(name) < 2 {
+		return false
+	}
 	lower := strings.ToLower(name)
 	for _, suffix := range []string{"id", "ids", "uuid", "uuids", "identifier", "identifiers"} {
 		if lower == suffix {

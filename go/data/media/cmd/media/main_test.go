@@ -8,6 +8,7 @@ import (
 )
 
 func TestRun(t *testing.T) {
+	t.Setenv("LIBS_PREVIEW", "")
 	ctx := t.Context()
 	for _, args := range [][]string{
 		{}, {"bad", "file"}, {"read", "file", "-1"}, {"info", "missing"},
@@ -45,6 +46,25 @@ func TestRun(t *testing.T) {
 		}
 		if b, err := run(ctx, args); err != nil || string(b) != want {
 			t.Errorf("%s returned %q, %v", cmd, b, err)
+		}
+	}
+
+	t.Setenv("LIBS_PREVIEW", "1")
+	helper := filepath.Join(dir, "libs-preview")
+	for _, test := range []struct {
+		script, want string
+		failed       bool
+	}{
+		{"printf fast", "fast", false},
+		{"exit 0", "rgb", false},
+		{"printf incomplete; exit 1", "", true},
+	} {
+		if err := os.WriteFile(helper, []byte("#!/bin/sh\n"+test.script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		got, err := run(ctx, []string{"frame", file})
+		if (err != nil) != test.failed || string(got) != test.want {
+			t.Errorf("preview %q returned %q, %v", test.script, got, err)
 		}
 	}
 }

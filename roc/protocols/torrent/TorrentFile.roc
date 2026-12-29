@@ -11,7 +11,7 @@ import Sha1
 TorrentFile :: [].{
 	read : List(U8) -> Try(MetaTypes.MetaInfo, MetaTypes.MetaInfoErr)
 	read = |bytes| {
-		top_value = (if (bytes.len() > max_size) Err(TooLarge) else Decode.decode(bytes).map_err(|err| Bencode(err)))?
+		(top_value, original_info) = (if (bytes.len() > max_size) Err(TooLarge) else Decode.metainfo(bytes).map_err(|err| Bencode(err)))?
 		top = Fields.as_dict(top_value, "torrent")?
 		info_value = Fields.required(top, "info")?
 		info = InfoDict.parse(Fields.as_dict(info_value, "info")?)?
@@ -22,7 +22,7 @@ TorrentFile :: [].{
 			created_by: Fields.optional_str(top, "created by"),
 			creation_date: Fields.optional_int(top, "creation date"),
 			info,
-			info_hash: Sha1.hash(Encode.encode(info_value)),
+			info_hash: Sha1.hash(original_info),
 		})
 	}
 
@@ -75,3 +75,6 @@ expect {
 expect read_top([("announce", text("x"))]) == Err(Missing("info"))
 expect TorrentFile.read(Str.to_utf8("li1ee")) == Err(WrongType("torrent"))
 expect TorrentFile.read(Str.to_utf8("d4:info")) == Err(Bencode(UnexpectedEnd))
+
+expect Decode.metainfo("d4:infod1:ai1ee4:tail1:xe".to_utf8()).map_ok(|(_, raw)| Str.from_utf8_lossy(raw)) == Ok("d1:ai1ee")
+expect Decode.metainfo("d4:infoi1ee!".to_utf8()).is_err()

@@ -31,7 +31,9 @@
   (if (neg? index) (option/none) (try-head (drop index items))))
 
 (defn try-find [pred items]
-  (try-pick #(if (pred %) (option/some %) (option/none)) items))
+  (reduce (fn [missing item]
+            (if (pred item) (reduced (option/some item)) missing))
+          (option/none) items))
 
 (defn try-find-index [pred items]
   (try-pick (fn [[i value]] (if (pred value) (option/some i) (option/none)))

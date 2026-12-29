@@ -16,10 +16,10 @@ root(Root) ->
 % No descriptor-relative open exists in OTP. The root and every ancestor must
 % remain under trusted local ownership. FTP operations cannot create symlinks.
 checked(Path, Missing) -> check_parts(filename:split(Path), <<>>, Missing).
-check_parts([], Path, _) -> file:read_link_info(Path, [{time, universal}]);
+check_parts([], Path, _) -> file:read_link_info(Path, [raw, {time, universal}]);
 check_parts([Part | Rest], Prefix, Missing) ->
     Path = case Prefix of <<>> -> Part; _ -> filename:join(Prefix, Part) end,
-    case file:read_link_info(Path, [{time, universal}]) of
+    case file:read_link_info(Path, [raw, {time, universal}]) of
         {ok, #file_info{type = symlink}} -> {error, eperm};
         {ok, #file_info{type = regular, links = N}} when N > 1 -> {error, eperm};
         {ok, #file_info{type = Type}} when Type /= regular, Type /= directory -> {error, eperm};

@@ -1,6 +1,7 @@
 package bencode_test
 
 import (
+	"bufio"
 	"strings"
 	"testing"
 
@@ -296,5 +297,28 @@ func TestEncodeBytes(t *testing.T) {
 	}
 	if s != "3:abc" {
 		t.Errorf("got %q, want 3:abc", s)
+	}
+}
+
+func TestBufferedDecodeDoesNotAliasReader(t *testing.T) {
+	input := "4:spam32:" + strings.Repeat("a", 32) + "3:end"
+	reader := bufio.NewReaderSize(strings.NewReader(input), 16)
+	first, err := bencode.Decode(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{strings.Repeat("a", 32), "end"} {
+		got, err := bencode.Decode(reader)
+		if err != nil || got != want {
+			t.Fatalf("got %v, %v", got, err)
+		}
+	}
+	if first != "spam" {
+		t.Fatal(first)
+	}
+	for _, raw := range []string{"d-1:ai1ee", "d+1:ai1ee", "99999999999:short"} {
+		if _, err := bencode.Decode(strings.NewReader(raw)); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
 	}
 }

@@ -57,14 +57,7 @@ func main() {
 		patterns = []string{"."}
 	}
 
-	cfg := &packages.Config{
-		Mode: packages.NeedName |
-			packages.NeedSyntax |
-			packages.NeedTypes |
-			packages.NeedTypesInfo |
-			packages.NeedImports,
-	}
-	pkgs, err := packages.Load(cfg, patterns...)
+	pkgs, err := load(patterns)
 	if err != nil {
 		log.Fatalf("load packages: %v", err)
 	}
@@ -913,3 +906,19 @@ func applyTagConstraints(s *openapi.Schema, tag reflect.StructTag) {
 }
 
 // (spec types are imported from github.com/natalie-o-perret/libs/go/api-docs/openapi)
+
+func load(patterns []string) ([]*packages.Package, error) {
+	if len(patterns) == 1 && patterns[0] == "." {
+		if current := loadCurrent(); current != nil {
+			return []*packages.Package{current}, nil
+		}
+	}
+	cfg := &packages.Config{
+		Mode: packages.NeedName |
+			packages.NeedSyntax |
+			packages.NeedTypes |
+			packages.NeedTypesInfo |
+			packages.NeedImports,
+	}
+	return packages.Load(cfg, patterns...)
+}

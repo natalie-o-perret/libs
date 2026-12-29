@@ -36,15 +36,16 @@ func FromSeq[T any](source func(func(T) bool)) TaskSeq[T] {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
+		cancellable := ctx.Done() != nil
 		for value := range source {
-			if err := context.Cause(ctx); err != nil {
-				return err
+			if cancellable && ctx.Err() != nil {
+				return context.Cause(ctx)
 			}
 			if !yield(value) {
 				return nil
 			}
-			if err := context.Cause(ctx); err != nil {
-				return err
+			if cancellable && ctx.Err() != nil {
+				return context.Cause(ctx)
 			}
 		}
 		return context.Cause(ctx)
@@ -59,9 +60,10 @@ func (s TaskSeq[T]) MapAsync[R any](fn func(context.Context, T) (R, error)) Task
 			return err
 		}
 
+		cancellable := ctx.Done() != nil
 		var operationErr error
 		upstreamErr := s(ctx, func(value T) bool {
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 
@@ -70,13 +72,13 @@ func (s TaskSeq[T]) MapAsync[R any](fn func(context.Context, T) (R, error)) Task
 				operationErr = err
 				return false
 			}
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 			if !yield(mapped) {
 				return false
 			}
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 			return true
@@ -93,9 +95,10 @@ func (s TaskSeq[T]) FilterAsync(fn func(context.Context, T) (bool, error)) TaskS
 			return err
 		}
 
+		cancellable := ctx.Done() != nil
 		var operationErr error
 		upstreamErr := s(ctx, func(value T) bool {
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 
@@ -104,7 +107,7 @@ func (s TaskSeq[T]) FilterAsync(fn func(context.Context, T) (bool, error)) TaskS
 				operationErr = err
 				return false
 			}
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 			if !keep {
@@ -113,7 +116,7 @@ func (s TaskSeq[T]) FilterAsync(fn func(context.Context, T) (bool, error)) TaskS
 			if !yield(value) {
 				return false
 			}
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 			return true
@@ -136,9 +139,10 @@ func (s TaskSeq[T]) Take(n int) TaskSeq[T] {
 			return err
 		}
 
+		cancellable := ctx.Done() != nil
 		remaining := n
 		upstreamErr := s(ctx, func(value T) bool {
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 
@@ -146,7 +150,7 @@ func (s TaskSeq[T]) Take(n int) TaskSeq[T] {
 			if !yield(value) {
 				return false
 			}
-			if ctx.Err() != nil {
+			if cancellable && ctx.Err() != nil {
 				return false
 			}
 			return remaining > 0
@@ -162,9 +166,10 @@ func (s TaskSeq[T]) ForEach(ctx context.Context, fn func(context.Context, T) err
 		return err
 	}
 
+	cancellable := ctx.Done() != nil
 	var operationErr error
 	upstreamErr := s(ctx, func(value T) bool {
-		if ctx.Err() != nil {
+		if cancellable && ctx.Err() != nil {
 			return false
 		}
 
@@ -172,7 +177,7 @@ func (s TaskSeq[T]) ForEach(ctx context.Context, fn func(context.Context, T) err
 			operationErr = err
 			return false
 		}
-		if ctx.Err() != nil {
+		if cancellable && ctx.Err() != nil {
 			return false
 		}
 		return true
@@ -186,9 +191,10 @@ func (s TaskSeq[T]) ToSlice(ctx context.Context) ([]T, error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
 	}
+	cancellable := ctx.Done() != nil
 	var values []T
 	err := s(ctx, func(value T) bool {
-		if ctx.Err() != nil {
+		if cancellable && ctx.Err() != nil {
 			return false
 		}
 		values = append(values, value)

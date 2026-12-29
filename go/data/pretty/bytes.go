@@ -42,8 +42,12 @@ func number(value any) (float64, bool) {
 }
 
 func inferByteColumns(rows []map[string]any) map[string]bool {
+	return inferUnits(rows, collectColumns(rows))
+}
+
+func inferUnits(rows []map[string]any, columns []string) map[string]bool {
 	result := map[string]bool{}
-	for _, column := range collectColumns(rows) {
+	for _, column := range columns {
 		normalized := strings.ToLower(strings.ReplaceAll(column, "-", "_"))
 		if normalized == "bytes" || strings.HasSuffix(normalized, "_bytes") {
 			result[column] = true

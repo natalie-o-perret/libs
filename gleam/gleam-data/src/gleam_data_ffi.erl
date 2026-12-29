@@ -1,6 +1,6 @@
 -module(gleam_data_ffi).
 -include_lib("yamerl/include/yamerl_nodes.hrl").
--export([json_decode/1, json_number/1, yaml_decode/1,
+-export([ordered_entries/1, escape_cell/1, table/2, json_compact/1, json_decode/1, json_number/1, yaml_decode/1,
          random_index/1, random_like/2, identifier_name/1, identifier_shape/1,
          xml_decode/1, xml_qname/1, xml_pi_target/1, xml_text/1]).
 
@@ -14,6 +14,74 @@ init() ->
         [unicode]),
     persistent_term:put({?MODULE, identifier_pattern}, Pattern).
 
+ordered_entries(Fields) ->
+    lists:keysort(1, maps:to_list(Fields)).
+
+%% Reuse OTP's grammar and keep the same node/depth limits as json_decode.
+%% Preserve duplicate fields for accounting, but skip materialising Gleam
+%% Values and a parallel list of number tokens solely to validate the input.
+json_compact(Input) ->
+    try
+        {Value, _, Rest} = json:decode(Input, ok, #{
+            integer => fun(_) -> json_number end,
+            float => fun(_) -> json_number end,
+            object_finish => fun(Fields, Old) -> {{json_object, Fields}, Old} end
+        }),
+        case json_space(Rest) of
+            true ->
+                json_budget(Value, 128, 100000),
+                {ok, strip(Input, false, <<>>)};
+            false -> {error, <<"extra input after JSON value">>}
+        end
+    catch _:_ -> {error, <<"invalid JSON">>}
+    end.
+
+json_space(<<>>) -> true;
+json_space(<<C, Rest/binary>>) when C =:= 32; C =:= 9; C =:= 10; C =:= 13 -> json_space(Rest);
+json_space(_) -> false.
+
+json_budget(_, Depth, Budget) when Depth =< 0; Budget =< 0 -> error(decoded_value_limit);
+json_budget({json_object, Fields}, Depth, Budget) ->
+    lists:foldl(fun({_, V}, B) -> json_budget(V, Depth - 1, B) end, Budget - 1, Fields);
+json_budget(Items, Depth, Budget) when is_list(Items) ->
+    lists:foldl(fun(V, B) -> json_budget(V, Depth - 1, B) end, Budget - 1, Items);
+json_budget(_, _, Budget) -> Budget - 1.
+
+strip(<<$\\, C, Rest/binary>>, true, Out) -> strip(Rest, true, <<Out/binary, $\\, C>>);
+strip(<<$", Rest/binary>>, Quoted, Out) -> strip(Rest, not Quoted, <<Out/binary, $">>);
+strip(<<C, Rest/binary>>, false, Out) when C =:= 32; C =:= 9; C =:= 10; C =:= 13 ->
+    strip(Rest, false, Out);
+strip(<<C, Rest/binary>>, Quoted, Out) -> strip(Rest, Quoted, <<Out/binary, C>>);
+strip(<<>>, false, Out) -> Out.
+
+%% Compute grapheme widths once per cell and flatten the table in one pass.
+table(Headers, Rows) ->
+    Lines = [[{C, cell_width(C)} || C <- Row] || Row <- [Headers | Rows]],
+    Widths = lists:foldl(fun(Line, Ws) ->
+        lists:zipwith(fun({_, W}, Prev) -> max(W, Prev) end, Line, Ws)
+    end, lists:duplicate(length(Headers), 0), Lines),
+    [Head | Body] = Lines,
+    Divider = lists:join(<<"-+-">>, [binary:copy(<<"-">>, W) || W <- Widths]),
+    iolist_to_binary([table_line(Head, Widths), Divider, 10,
+                      [table_line(Row, Widths) || Row <- Body]]).
+
+%% Printable ASCII has one byte per grapheme. Fall back for Unicode,
+%% controls and CRLF, including column names.
+cell_width(Text) ->
+    case printable_ascii(Text) of true -> byte_size(Text); false -> string:length(Text) end.
+
+printable_ascii(<<C, Rest/binary>>) when C >= 32, C < 127 -> printable_ascii(Rest);
+printable_ascii(<<>>) -> true;
+printable_ascii(_) -> false.
+
+table_line(Line, Widths) ->
+    Cells = lists:zipwith(fun({C, N}, W) -> [C, binary:copy(<<" ">>, W - N)] end, Line, Widths),
+    Row = iolist_to_binary(lists:join(<<" | ">>, Cells)),
+    case byte_size(Row) > 0 andalso binary:last(Row) of
+        C when is_integer(C), C > 32, C < 127 -> [Row, 10];
+        _ -> [string:trim(Row, trailing), 10]
+    end.
+
 json_decode(Input) ->
     try
         Tokens = json_tokens(Input, []),
@@ -23,8 +91,8 @@ json_decode(Input) ->
             float => fun(_) -> json_number end,
             object_finish => fun(Fields, Old) -> {{json_object, lists:reverse(Fields)}, Old} end
         }),
-        case re:run(Rest, <<"^[ \\t\\r\\n]*$">>, [{capture, none}]) of
-            match ->
+        case json_space(Rest) of
+            true ->
                 {Decoded, {[], _}} = json_value(Value, 128, {Tokens, 100000}),
                 {ok, Decoded};
             _ -> {error, <<"extra input after JSON value">>}
@@ -76,7 +144,12 @@ yaml_decode(Input) ->
         nomatch = re:run(Input, <<"(?m)^ *\\t">>, [{capture, none}]),
         {ok, _} = application:ensure_all_started(yamerl),
         %% yamerl 0.10 misconstructs collection anchors, so reject them explicitly.
-        _ = yamerl_parser:string(Input, [{token_fun, fun(T) -> yaml_token(T, {{0, 0}, false}) end}]),
+        %% YAML anchors require a literal '&'. Only run the separate
+        %% token pass for documents that might actually contain one.
+        case binary:match(Input, <<"&">>) of
+            nomatch -> ok;
+            _ -> yamerl_parser:string(Input, [{token_fun, fun(T) -> yaml_token(T, {{0, 0}, false}) end}])
+        end,
         Docs = yamerl_constr:string(unicode:characters_to_list(Input),
             [{str_node_as_binary, true}, {detailed_constr, true},
              {keep_duplicate_keys, true}, {schema, core}]),
@@ -194,7 +267,18 @@ random_char(C) ->
         end
     end.
 
+identifier_name(<<>>) -> false;
 identifier_name(Name) ->
+    %% Every ASCII match ends in D, R or S. Keep the regex for the
+    %% terminal newline accepted by '$' and non-ASCII case folding.
+    case binary:last(Name) of
+        Last when Last >= 128; Last =:= 10; Last =:= 13 -> identifier_match(Name);
+        Last when Last =:= $d; Last =:= $D; Last =:= $r; Last =:= $R;
+                  Last =:= $s; Last =:= $S -> identifier_match(Name);
+        _ -> false
+    end.
+
+identifier_match(Name) ->
     re:run(Name, persistent_term:get({?MODULE, identifier_pattern}),
         [{capture, none}]) =:= match.
 
@@ -308,3 +392,15 @@ xml_add(Node, {[{Name, Attrs, Children} | Stack], Nodes, Pending}) ->
 qname({[], Local}) -> utf8(Local);
 qname({Prefix, Local}) -> <<(utf8(Prefix))/binary, ":", (utf8(Local))/binary>>.
 utf8(Text) -> unicode:characters_to_binary(Text).
+
+escape_cell(Text) ->
+    case printable_ascii(Text) of
+        true -> Text;
+        false -> escape_cell(Text, <<>>)
+    end.
+
+escape_cell(<<10, Rest/binary>>, Out) -> escape_cell(Rest, <<Out/binary, "\\n">>);
+escape_cell(<<13, Rest/binary>>, Out) -> escape_cell(Rest, <<Out/binary, "\\r">>);
+escape_cell(<<9, Rest/binary>>, Out) -> escape_cell(Rest, <<Out/binary, "\\t">>);
+escape_cell(<<C, Rest/binary>>, Out) -> escape_cell(Rest, <<Out/binary, C>>);
+escape_cell(<<>>, Out) -> Out.

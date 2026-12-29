@@ -208,3 +208,13 @@ pub fn subsystem_loopback_test() {
   )
   |> should.equal(Ok(Nil))
 }
+
+pub fn full_attributes_preserve_tail_and_reject_partial_bytes_test() {
+  let record =
+    attrs.Attributes(Some(34), Some(#(4, 5)), Some(420), Some(#(7, 8)), [])
+  let assert Ok(wire) = attrs.encode(record)
+  attrs.decode(<<wire:bits, 9, 10>>) |> should.equal(Ok(#(record, <<9, 10>>)))
+  attrs.decode(<<wire:bits, 1:1>>) |> should.be_error
+  attrs.decode(<<15:32, 1:64>>) |> should.be_error
+  attrs.decode(<<0:32, 42>>) |> should.equal(Ok(#(attrs.empty(), <<42>>)))
+}

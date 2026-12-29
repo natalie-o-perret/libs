@@ -29,7 +29,7 @@ jobs:
         env:
           lang: ${{ matrix.language }}
         run: |
-          packages=(ffmpeg libarchive-dev libarchive-tools gzip openssl)
+          packages=(ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libarchive-dev libarchive-tools gzip openssl)
           case "$lang" in
             blood) packages+=(clang lld libc6-dev libssl-dev libsqlite3-dev cmake ninja-build g++ python3-venv) ;;
             gleam) packages+=(openssh-client libsqlite3-dev) ;;
@@ -135,14 +135,21 @@ jobs:
             bsdtar --version
             gzip --version | sed -n '1p'
           } > "$RUNNER_TEMP/$lang-host.txt"
-          bash benchmarks/run.sh "$lang" > "$RUNNER_TEMP/$lang.tsv"
-          python3 -B benchmarks/report.py --validate "$lang" "$RUNNER_TEMP/$lang.tsv" --markdown > "$RUNNER_TEMP/$lang.md"
-          cat "$RUNNER_TEMP/$lang.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/$lang-host.txt"
+          mkdir "$RUNNER_TEMP/results"
+          BENCH_RESULTS="$RUNNER_TEMP/results" bash benchmarks/run.sh "$lang"
+          cd "$RUNNER_TEMP/results"
+          for pass in 1 2 3; do
+            python3 -B "$GITHUB_WORKSPACE/benchmarks/report.py" --validate "$lang" "$lang-$pass.tsv" --markdown > "$lang-$pass.md"
+            echo "BEGIN $lang $pass"
+            cat "$lang-$pass.tsv"
+            echo "END $lang $pass"
+          done
+          cat "$lang-1.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: benchmarks-${{ matrix.language }}
           path: |
-            ${{ runner.temp }}/${{ matrix.language }}.tsv
-            ${{ runner.temp }}/${{ matrix.language }}.md
+            ${{ runner.temp }}/results/*
             ${{ runner.temp }}/${{ matrix.language }}-host.txt
           if-no-files-found: error

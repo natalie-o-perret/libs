@@ -69,3 +69,24 @@ func TestLen(t *testing.T) {
 		t.Errorf("after 2 pushes: got %d want 2", r.Len())
 	}
 }
+
+func TestSuffixAroundWrap(t *testing.T) {
+	for capacity := 1; capacity <= 9; capacity++ {
+		r := ringbuf.New[int](capacity)
+		for end := 1; end <= capacity*3; end++ {
+			r.Push(end)
+			for n := 0; n <= capacity+1; n++ {
+				got := r.Last(n)
+				if len(got) != min(end, n, capacity) {
+					t.Fatal("length")
+				}
+				for i, v := range got {
+					if v != end-len(got)+1+i {
+						t.Fatalf("capacity %d end %d suffix %d: %v", capacity, end, n, got)
+					}
+					got[i] = -1
+				}
+			}
+		}
+	}
+}

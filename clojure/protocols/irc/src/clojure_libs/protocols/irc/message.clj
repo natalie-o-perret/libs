@@ -5,8 +5,13 @@
            [java.nio.charset StandardCharsets]
            [java.util Locale]))
 
-(defn utf8-size [s]
-  (.remaining (.encode (.newEncoder StandardCharsets/UTF_8) (CharBuffer/wrap ^String s))))
+(defn utf8-size [^String s]
+  ;; ASCII characters occupy one byte each. Keep strict surrogate validation
+  ;; in the UTF-8 encoder for any input outside that range.
+  (loop [i 0]
+    (cond (= i (.length s)) i
+          (< (int (.charAt s i)) 128) (recur (inc i))
+          :else (.remaining (.encode (.newEncoder StandardCharsets/UTF_8) (CharBuffer/wrap s))))))
 (defn invalid! [reason] (throw (ex-info reason {:type ::invalid-message})))
 (defn upper-case [s] (.toUpperCase ^String s Locale/ROOT))
 (defn lower-case [s] (.toLowerCase ^String s Locale/ROOT))
@@ -15,6 +20,17 @@
          {\[ \{ \] \} \\ \| \^ \~}))
 
 (defn casefold [s] (str/escape s case-mapping))
+
+(defn same-name?
+  "Compare IRC identifiers using RFC 1459 folding, without allocating folded strings."
+  [^String a ^String b]
+  (and (= (.length a) (.length b))
+       (loop [i 0]
+         (if (= i (.length a))
+           true
+           (let [x (.charAt a i) y (.charAt b i)]
+             (and (or (= x y) (= (get case-mapping x x) (get case-mapping y y)))
+                  (recur (inc i))))))))
 
 (defn valid-nick? [s]
   (boolean (and (string? s) (re-matches #"[A-Za-z\[\]\\`_^{|}][A-Za-z0-9\[\]\\`_^{|}-]{0,29}" s))))
@@ -64,6 +80,14 @@
       (invalid! "Invalid prefix components"))
     s))
 
+(defn- split-field [^String text]
+  (let [space (.indexOf text " ")]
+    (if (neg? space) [text nil]
+        (loop [end (inc space)]
+          (if (and (< end (.length text)) (= 32 (int (.charAt text end))))
+            (recur (inc end))
+            [(subs text 0 space) (subs text end)])))))
+
 (defn parse [raw]
   (when-not (string? raw) (invalid! "Expected an IRC string"))
   (let [raw (strip-ending raw)]
@@ -72,7 +96,7 @@
     (when (input-too-long? raw) (invalid! "IRC byte limit exceeded"))
     (let [[tags raw]
           (if (str/starts-with? raw "@")
-            (let [[tag-text rest] (str/split raw #" +" 2)]
+            (let [[tag-text rest] (split-field raw)]
               (when-not rest (invalid! "Missing command after tags"))
               [(into {} (for [tag (str/split (subs tag-text 1) #";" -1)
                               :let [[key value] (str/split tag #"=" 2)]]
@@ -81,11 +105,11 @@
             [{} raw])
           [prefix raw]
           (if (str/starts-with? raw ":")
-            (let [[prefix rest] (str/split raw #" +" 2)]
+            (let [[prefix rest] (split-field raw)]
               (when-not rest (invalid! "Missing command after prefix"))
               [(parse-prefix (subs prefix 1)) rest])
             [nil raw])
-          [command rest] (str/split raw #" +" 2)]
+          [command rest] (split-field raw)]
       (when-not (re-matches #"(?:[A-Za-z]+|[0-9]{3})" command)
         (invalid! "Invalid command"))
       (loop [rest rest params []]
@@ -95,7 +119,7 @@
             (seq tags) (assoc :tags tags) prefix (assoc :prefix prefix))
           (if (str/starts-with? rest ":")
             (recur nil (conj params (subs rest 1)))
-            (let [[param remaining] (str/split rest #" +" 2)]
+            (let [[param remaining] (split-field rest)]
               (recur remaining (conj params param)))))))))
 
 (defn format [{:keys [tags prefix command params]}]

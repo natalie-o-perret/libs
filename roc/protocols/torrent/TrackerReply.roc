@@ -43,10 +43,10 @@ max_peers = 50
 
 peers_of : Fields.Dictionary -> Try(List(TrackerReply.Peer), TrackerReply.Err)
 peers_of = |top| match Fields.get(top, "peers") {
+	Ok(ByteString([])) => Ok([])
 	Ok(ByteString(compact)) if compact.len().rem_by(6) == 0 => Ok(
-		compact.chunks_of(6)
-			.join_map(compact_peer)
-			.take_first(max_peers),
+		compact.take_first(6 * max_peers).chunks_of(6)
+			.join_map(compact_peer),
 	)
 	Ok(ByteString(compact)) => Err(BadCompactPeers(compact.len()))
 	Ok(List(entries)) => Ok(entries.join_map(dict_peer).take_first(max_peers))
@@ -90,3 +90,5 @@ expect reply_of([("peers", ByteString(List.repeat(1, 6 * 60)))]).map_ok(|reply| 
 expect reply_of([("complete", Integer(7)), ("incomplete", Integer(2)), ("tracker id", Fixtures.text("t1"))]).map_ok(|reply| (reply.complete, reply.incomplete, reply.tracker_id, reply.peers)) == Ok((7, 2, "t1", []))
 expect TrackerReply.read(Str.to_utf8("le")) == Err(NotADictionary)
 expect TrackerReply.read(Str.to_utf8("d")) == Err(Bencode(UnexpectedEnd))
+
+expect reply_of([("peers", ByteString(List.repeat(1, 306)))]).map_ok(|r| r.peers.len()) == Ok(50)

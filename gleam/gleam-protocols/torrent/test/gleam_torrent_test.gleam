@@ -290,3 +290,20 @@ pub fn tracker_test() {
     ))
   string.contains(query, "%DA%39") |> should.be_true
 }
+
+pub fn encoded_field_must_be_unique_and_fully_validated_test() {
+  let assert Ok(#(_, raw)) =
+    bencode.decode_with_field(<<"d1:xi3e1:y1:ze":utf8>>, "x")
+  raw |> should.equal(<<"i3e":utf8>>)
+  list.each(["de", "d1:xi3ee!", "d1:xi3e1:xi4ee", "d1:xi3e1:yi00ee"], fn(text) {
+    bencode.decode_with_field(bit_array.from_string(text), "x")
+    |> should.be_error
+  })
+}
+
+pub fn peer_frame_boundaries_test() {
+  peer.decode(<<10:32, 7, 42:32, 0:32, 9, 0:32>>)
+  |> should.equal(Ok(#(peer.Piece(42, 0, <<9>>), <<0:32>>)))
+  peer.decode(<<9:32, 7, 42:32, 0:32>>) |> should.be_error
+  peer.decode(<<13:32, 6, 42:32, 0:32, 16_385:32>>) |> should.be_error
+}

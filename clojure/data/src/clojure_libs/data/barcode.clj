@@ -1,7 +1,7 @@
 (ns clojure-libs.data.barcode
   (:import [com.google.zxing BarcodeFormat BinaryBitmap DecodeHintType MultiFormatReader MultiFormatWriter NotFoundException]
            [com.google.zxing.client.j2se BufferedImageLuminanceSource MatrixToImageWriter]
-           [com.google.zxing.common HybridBinarizer]
+           [com.google.zxing.common BitMatrix HybridBinarizer]
            [java.awt.image BufferedImage]))
 
 (def formats
@@ -22,7 +22,7 @@
                  (<= width 16384) (<= height 16384) (<= (* width height) 16777216))
     (throw (ex-info "Barcode dimensions must be positive, at most 16384 per side and 16 Mi pixels" {}))))
 
-(defn- encode-matrix [contents format width height]
+(defn- encode-matrix ^BitMatrix [contents format width height]
   (.encode (MultiFormatWriter.) contents (get formats format) (int width) (int height)))
 
 (defn encode "Encode contents as a BufferedImage, using a keyword from formats." [contents format width height]
@@ -51,8 +51,8 @@
         read-code (fn [options]
                     (try (.decode (MultiFormatReader.) bitmap options)
                          (catch NotFoundException _ nil)))
-        result (or (read-code hints) (read-code (assoc hints DecodeHintType/PURE_BARCODE true)))]
+        ^com.google.zxing.Result result (or (read-code hints) (read-code (assoc hints DecodeHintType/PURE_BARCODE true)))]
     (when-not result (throw (ex-info "Barcode not found" {:type ::not-found})))
     {:text (.getText result)
-     :bytes (when-let [bytes (.getRawBytes result)] (aclone bytes))
+     :bytes (when-let [bytes (.getRawBytes result)] (aclone ^bytes bytes))
      :format (get (into {} (map (fn [[k v]] [v k])) formats) (.getBarcodeFormat result))}))

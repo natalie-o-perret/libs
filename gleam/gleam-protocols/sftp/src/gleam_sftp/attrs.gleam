@@ -98,6 +98,34 @@ pub fn encode(attrs: Attributes) -> Result(BitArray, String) {
 }
 
 pub fn decode(data: BitArray) -> Result(#(Attributes, BitArray), String) {
+  // A full v3 stat record has a fixed layout. Preserve trailing packet data.
+  case data {
+    <<0:32, rest:bytes>> -> Ok(#(empty(), rest))
+    <<
+      15:32,
+      size:64,
+      uid:32,
+      gid:32,
+      mode:32,
+      access:32,
+      modified:32,
+      rest:bytes,
+    >> ->
+      Ok(#(
+        Attributes(
+          Some(size),
+          Some(#(uid, gid)),
+          Some(mode),
+          Some(#(access, modified)),
+          [],
+        ),
+        rest,
+      ))
+    _ -> decode_fields(data)
+  }
+}
+
+fn decode_fields(data: BitArray) -> Result(#(Attributes, BitArray), String) {
   use _ <- result.try(gleam_sftp.bytes(data))
   use flags <- result.try(gleam_sftp.read_u32(data))
   use _ <- result.try(case int.bitwise_and(flags.0, 2_147_483_663) == flags.0 {

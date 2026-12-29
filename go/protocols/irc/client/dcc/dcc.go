@@ -135,20 +135,29 @@ type SendRequest struct {
 // ParseSendRequest parses a DCC SEND CTCP argument string.
 // Format: SEND <filename> <ip-as-uint32> <port> [<size>] [<token>]
 func ParseSendRequest(args string) (*SendRequest, error) {
-	parts := strings.Fields(args)
+	var fields [5]string
+	parts := fields[:0]
+	for field := range strings.FieldsSeq(args) {
+		parts = append(parts, field)
+		if len(parts) == len(fields) {
+			break
+		}
+	}
 	if len(parts) < 3 {
 		return nil, fmt.Errorf("dcc: malformed SEND: %q", args)
 	}
 	req := &SendRequest{Filename: parts[0]}
 
-	ipInt, err := strconv.ParseUint(parts[1], 10, 32)
-	if err != nil {
-		// Try dotted-quad
+	if strings.ContainsAny(parts[1], ".:") {
 		req.IP = net.ParseIP(parts[1])
 		if req.IP == nil {
 			return nil, fmt.Errorf("dcc: invalid IP %q", parts[1])
 		}
 	} else {
+		ipInt, err := strconv.ParseUint(parts[1], 10, 32)
+		if err != nil {
+			return nil, fmt.Errorf("dcc: invalid IP %q", parts[1])
+		}
 		req.IP = uint32ToIP(uint32(ipInt))
 	}
 

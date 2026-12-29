@@ -8,10 +8,10 @@
 
 (defn success [value] (->Validation true value []))
 
-(defn failure [& errors]
-  (when (empty? errors)
-    (throw (IllegalArgumentException. "validation: failure requires at least one error")))
-  (->Validation false nil (vec errors)))
+(defn failure
+  ([] (throw (IllegalArgumentException. "validation: failure requires at least one error")))
+  ([error] (->Validation false nil [error]))
+  ([error other & more] (->Validation false nil (into [error other] more))))
 
 (defn success? [v] (true? (:success? v)))
 (defn failure? [v] (false? (:success? v)))
@@ -31,14 +31,16 @@
 (defn bind [v f] (if (success? v) (f (:value v)) v))
 
 (defn traverse [f items]
-  (let [[values errors]
-        (reduce (fn [[values errors] item]
-                  (let [v (f item)]
-                    (if (success? v)
-                      [(conj values (:value v)) errors]
-                      [values (into errors (:errors v))])))
-                [[] []] items)]
-    (if (seq errors) (->Validation false nil errors) (success values))))
+  ;; Continue evaluating after a failure, but stop retaining success values.
+  (let [errors (volatile! (transient []))
+        values (reduce (fn [values item]
+                         (let [v (f item)]
+                           (if (success? v)
+                             (if (zero? (count @errors)) (conj! values (:value v)) values)
+                             (do (vreset! errors (reduce conj! @errors (:errors v))) values))))
+                       (transient []) items)
+        failures (persistent! @errors)]
+    (if (seq failures) (->Validation false nil failures) (success (persistent! values)))))
 
 (defn sequence [validations] (traverse identity validations))
 

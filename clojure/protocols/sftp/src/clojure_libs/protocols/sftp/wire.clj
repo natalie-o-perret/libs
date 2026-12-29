@@ -94,11 +94,12 @@
   (when-not (<= 0 packet-type 255) (invalid! "Invalid packet type"))
   (let [length (inc (alength payload))]
     (when (> length max-packet-length) (invalid! "Oversized packet"))
-    (let [data-out (DataOutputStream. out)]
-      (write-u32! data-out length)
-      (.writeByte data-out packet-type)
-      (.write data-out payload)
-      (.flush data-out))))
+    (let [header (doto (ByteBuffer/allocate 5)
+                   (.putInt (int length))
+                   (.put (unchecked-byte packet-type)))]
+      (.write out (.array header))
+      (.write out payload)
+      (.flush out))))
 
 (defn read-attrs [in]
   (let [flags (read-u32 in)]

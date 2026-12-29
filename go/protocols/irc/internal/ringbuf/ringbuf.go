@@ -49,11 +49,7 @@ func (r *RingBuf[T]) Len() int {
 func (r *RingBuf[T]) Slice() []T {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]T, r.size)
-	for i := range r.size {
-		out[i] = r.buf[(r.head+i)%r.cap_]
-	}
-	return out
+	return r.last(r.size)
 }
 
 // Last returns the last n elements (or all if n > Len).
@@ -63,11 +59,18 @@ func (r *RingBuf[T]) Last(n int) []T {
 	if n > r.size {
 		n = r.size
 	}
+	return r.last(n)
+}
+
+// last copies at most two contiguous spans while the caller holds r.mu.
+func (r *RingBuf[T]) last(n int) []T {
 	out := make([]T, n)
-	start := r.size - n
-	for i := range n {
-		out[i] = r.buf[(r.head+start+i)%r.cap_]
+	start := r.head + (r.size - n)
+	if start >= r.cap_ {
+		start -= r.cap_
 	}
+	copied := copy(out, r.buf[start:])
+	copy(out[copied:], r.buf)
 	return out
 }
 

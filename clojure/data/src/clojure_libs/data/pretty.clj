@@ -11,29 +11,29 @@
   (str/replace value #"[\u0000-\u001f\u007f-\u009f]" escape-control))
 
 (defn title "Split snake, spinal, camel and acronym names into headings." [value]
-  (let [chars (vec (str value))
+  (let [^String chars (str value)
         n (count chars)
         words (loop [i 0 start nil uppercase-run 0 out []]
                 (if (= i n)
-                  (cond-> out start (conj (apply str (subvec chars start n))))
-                  (let [ch (nth chars i)
+                  (cond-> out start (conj (subs chars start n)))
+                  (let [ch (.charAt chars i)
                         upper? (Character/isUpperCase ^char ch)]
                     (cond
                       (Character/isISOControl ^char ch)
                       (recur (inc i) nil 0
-                             (conj (cond-> out start (conj (apply str (subvec chars start i))))
+                             (conj (cond-> out start (conj (subs chars start i)))
                                    (terminal-text (str ch))))
                       (not (Character/isLetterOrDigit ^char ch))
                       (recur (inc i) nil 0
-                             (cond-> out start (conj (apply str (subvec chars start i)))))
+                             (cond-> out start (conj (subs chars start i))))
                       (nil? start) (recur (inc i) i (if upper? 1 0) out)
                       (and upper?
-                           (let [previous (nth chars (dec i))]
+                           (let [previous (.charAt chars (dec i))]
                              (or (Character/isLowerCase ^char previous)
                                  (Character/isDigit ^char previous)
                                  (and (> uppercase-run 1) (< (inc i) n)
                                       (Character/isLowerCase ^char (nth chars (inc i)))))))
-                      (recur (inc i) i 1 (conj out (apply str (subvec chars start i))))
+                      (recur (inc i) i 1 (conj out (subs chars start i)))
                       :else (recur (inc i) start (if upper? (inc uppercase-run) 0) out)))))]
     (str/join " " (map #(str (str/upper-case (subs % 0 1)) (subs % 1)) words))))
 

@@ -189,3 +189,14 @@
       (is (= 2 (count (into [] cursor))))
       (is (thrown? SQLException (sql/query-all tracked-source users ["select * from absent"])))
       (is (= (vec (mapcat identity (repeat 3 [:connection-open :connection-close]))) @events)))))
+
+(deftest indexed-bindings-retain-order-and-decode-null
+  (with-open [db (database)]
+    (let [calls (atom [])
+          bindings (scan/mapper (scan/column "ID" :key #(swap! calls conj %))
+                                (scan/column "NAME" :key #(do (swap! calls conj %) (or % :missing))))]
+      (is (= [{:key "Alice"} {:key :missing}]
+             (sql/query-all db bindings
+                            ["select id, case when id = ? then ? else name end as name from users where id >= ? order by id"
+                             2 nil 1])))
+      (is (= [1 "Alice" 2 nil] @calls)))))

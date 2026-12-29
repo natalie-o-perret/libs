@@ -1,6 +1,9 @@
 package ftp
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseCommand(t *testing.T) {
 	c, err := Parse("USER alice\r\n")
@@ -59,5 +62,18 @@ func TestFormatPORT(t *testing.T) {
 	want := "10,0,0,1,156,64"
 	if got != want {
 		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestLongReplyFollowedByNextReply(t *testing.T) {
+	payload := strings.Repeat("x", 8192)
+	scanner := NewReplyScanner(strings.NewReader("220-" + payload + "\r\n220 ready\r\n226 ok\r\n"))
+	first, err := scanner.Read()
+	if err != nil || len(first.Lines) != 2 || first.Lines[0] != payload || first.Lines[1] != "ready" {
+		t.Fatal("long reply", err)
+	}
+	next, err := scanner.Read()
+	if err != nil || next.Code != 226 || next.Lines[0] != "ok" {
+		t.Fatal(next, err)
 	}
 }

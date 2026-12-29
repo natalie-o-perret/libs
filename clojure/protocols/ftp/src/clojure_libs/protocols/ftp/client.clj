@@ -48,19 +48,19 @@
   (let [port (or port (if (= tls :implicit) 990 21))
         _ (when-not (and (integer? port) (<= 1 port 65535))
             (throw (ex-info "Invalid FTP port" {})))
-        client (if tls
-                 (doto (proxy [FTPSClient] [(= tls :implicit) (or ssl-context (SSLContext/getDefault))]
-                         (_prepareDataSocket_ [socket]
-                           (when (instance? SSLSocket socket)
-                             (let [socket ^SSLSocket socket
-                                   parameters (.getSSLParameters socket)]
-                               (.setEndpointIdentificationAlgorithm parameters "HTTPS")
-                               (when-not (or (str/includes? host ":") (re-matches #"[0-9.]+" host))
-                                 (.setServerNames parameters [(SNIHostName. host)]))
-                               (.setSSLParameters socket parameters)))))
-                   (.setEndpointCheckingEnabled true)
-                   (.setEnabledProtocols (into-array String ["TLSv1.3" "TLSv1.2"])))
-                 (FTPClient.))]
+        ^FTPClient client (if tls
+                            (doto (proxy [FTPSClient] [(= tls :implicit) (or ssl-context (SSLContext/getDefault))]
+                                    (_prepareDataSocket_ [socket]
+                                      (when (instance? SSLSocket socket)
+                                        (let [socket ^SSLSocket socket
+                                              parameters (.getSSLParameters socket)]
+                                          (.setEndpointIdentificationAlgorithm parameters "HTTPS")
+                                          (when-not (or (str/includes? host ":") (re-matches #"[0-9.]+" host))
+                                            (.setServerNames parameters [(SNIHostName. ^String host)]))
+                                          (.setSSLParameters socket parameters)))))
+                              (.setEndpointCheckingEnabled true)
+                              (.setEnabledProtocols (into-array String ["TLSv1.3" "TLSv1.2"])))
+                            (FTPClient.))]
     (.setConnectTimeout client (int connect-timeout-ms))
     (.setDefaultTimeout client (int read-timeout-ms))
     (.setDataTimeout client (Duration/ofMillis data-timeout-ms))

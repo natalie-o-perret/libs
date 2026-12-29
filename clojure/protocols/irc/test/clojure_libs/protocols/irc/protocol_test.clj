@@ -199,3 +199,29 @@
   (doseq [[text type] [["#evil {}" :edn] ["{} {}" :edn] ["[server\n" :toml] ["#=(System/exit 0)" :edn]]]
     (is (thrown? Exception (config/parse text type))))
   (is (= {"+reply" "yes"} (:tags (router/render {:tags {"account" "a" "label" "x" "+reply" "yes"}} #{"message-tags"})))))
+
+(deftest ring-snapshots-are-immutable-across-wrap-and-clear
+  (doseq [capacity [1 2 3 65]]
+    (let [ring (history/ring capacity)
+          values (vec (take (* 4 capacity) (cycle [nil false true :a :b])))
+          snapshots (mapv (fn [v] (history/push! ring v) (history/snapshot ring)) values)]
+      (history/clear! ring)
+      (is (= [] (history/snapshot ring)))
+      (history/push! ring :fresh)
+      (is (= [:fresh] (history/snapshot ring)))
+      (is (= (mapv #(subvec values (max 0 (- % capacity)) %) (range 1 (inc (count values))))
+             snapshots)))))
+
+(deftest irc-encoding-boundaries
+  (doseq [x ["A[]\\^" "a{}|~" "É" "é" "💬" ""]
+          y ["a{}|~" "É" "é" "💬" ""]]
+    (is (= (= (message/casefold x) (message/casefold y)) (message/same-name? x y))))
+  (is (= 5 (message/utf8-size "a💬")))
+  (is (thrown? java.nio.charset.CharacterCodingException (message/utf8-size (str "a" (char 55296)))))
+  (is (= ["#room" "a  b"] (:params (message/parse ":nick   PRIVMSG   #room    :a  b"))))
+  (is (= ["+"] (sasl/chunks (byte-array 0))))
+  (is (= [396] (mapv count (sasl/chunks (byte-array 297)))))
+  (is (= [400 1] (mapv count (sasl/chunks (byte-array 300)))))
+  (is (= Long/MAX_VALUE (xdcc/parse-size "9223372036854775807B")))
+  (is (= -1 (xdcc/parse-size "9223372036854775808B")))
+  (is (= 1536 (xdcc/parse-size "1.5KB"))))

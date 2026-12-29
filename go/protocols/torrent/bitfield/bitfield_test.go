@@ -138,3 +138,22 @@ func TestCountAcrossWordBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestCountUnalignedAndRemainders(t *testing.T) {
+	b := bitfield.New(1024)
+	for i := range b {
+		b[i] = byte(i * 157)
+	}
+	for size := range 100 {
+		part := b[1 : 1+size]
+		expected := 0
+		for bit := range size * 8 {
+			if part.Has(bit) {
+				expected++
+			}
+		}
+		if n := part.Count(); n != expected {
+			t.Fatalf("size %d: got %d, want %d", size, n, expected)
+		}
+	}
+}

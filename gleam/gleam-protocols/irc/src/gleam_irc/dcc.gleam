@@ -133,12 +133,20 @@ fn safe_filename(text: String) -> Result(Nil, String) {
     text == ""
     || text == "."
     || text == ".."
-    || list.any(["/", "\\", "\r", "\n", "\u{0}", "\u{1}", " "], fn(c) {
-      string.contains(text, c)
-    })
+    || unsafe_byte(bit_array.from_string(text))
   {
     True -> Error("unsafe DCC filename")
     False -> Ok(Nil)
+  }
+}
+
+fn unsafe_byte(bytes: BitArray) -> Bool {
+  case bytes {
+    <<c, _:bits>>
+      if c == 47 || c == 92 || c == 13 || c == 10 || c == 0 || c == 1 || c == 32
+    -> True
+    <<_, rest:bits>> -> unsafe_byte(rest)
+    _ -> False
   }
 }
 

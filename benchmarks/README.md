@@ -63,13 +63,17 @@ An Actions run measures its own checkout and records that revision.
 
 The [Actions workflow](../.github/workflows/benchmarks.yml) installs the
 toolchains on Ubuntu 24.04, executes all five suites, validates the case IDs
-and uploads a TSV, a report and host details per language. Use **Actions → Ecosystem benchmarks → Run
+and uploads three full TSVs, reports and host details per language. Use **Actions → Ecosystem benchmarks → Run
 workflow** or change the benchmark sources in a pull request. Ordinary PRs
 verify the checked-in evidence offline. CI checks the outputs and coverage.
 There is no speed threshold on shared runners.
 
 From the repository root, use Bash on Linux x86-64, Python 3.12, a C compiler,
 FFmpeg and ffprobe, gzip, libarchive development files, bsdtar and OpenSSL.
+Install the [libav development packages](../docs/media.md#optional-low-latency-cli)
+for the current CLI configuration. The runner enables `LIBS_PREVIEW=1` by
+default. Set it to 0 for the original FFmpeg path. The historical snapshots
+below predate this change and the class archive used by the Clojure launcher.
 Install the selected language tools as in the workflow. The first run fetches
 dependencies. All timed network fixtures use loopback or in-memory transports.
 Use an idle machine on mains power and repeat whole runs before drawing
@@ -85,6 +89,10 @@ python3 -m pip install -r benchmarks/requirements.txt
 lang=go
 bash benchmarks/run.sh "$lang" > "$lang.tsv"
 python3 benchmarks/report.py --validate "$lang" "$lang.tsv" --markdown > "$lang-results.md"
+
+# CI runs three independent passes in sequence on the same host.
+mkdir results
+BENCH_RESULTS="$PWD/results" bash benchmarks/run.sh "$lang"
 ```
 
 The snapshot was collected on a shared Linux x86-64 AMD EPYC 9V74 host,

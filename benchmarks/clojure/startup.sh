@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as directory:
     expected = bytes(range(256)) * 576
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("first", expected)
-    compare(13, "CLI read only ZIP member (144 KiB)", "JVM source then AOT and tier 1",
+    compare(13, "CLI read only ZIP member (144 KiB)", "JVM source then packaged AOT launcher",
             lambda: command("java", "-cp", cp, "clojure.main", "-m", "clojure-libs.data.media",
                             "read", path, "0"),
             lambda: command(launcher, "read", path, "0"),

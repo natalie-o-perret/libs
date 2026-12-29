@@ -24,6 +24,14 @@ Media :: { source : OsStr, metadata : Probe.Info }.{
 		Ok(Media.{ source, metadata: Probe.parse(text)? })
 	}
 
+	## Empty success means this stream needs the normal FFmpeg filters.
+	preview! : Str, Path => Try(List(U8), _)
+	preview! = |operation, path| {
+		source = LocalFile.resolve!(path)?
+		cap = if (operation == "info") 1_048_576 else limit
+		LocalFile.run!("libs-preview", [OsStr.from_str(operation), source], cap)
+	}
+
 	info : Media -> Info
 	info = |media| media.metadata
 

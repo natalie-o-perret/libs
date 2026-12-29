@@ -239,3 +239,7 @@
     (is (not (str/includes? scalar-html "\"withDefaultFonts\":false")))
     (is (str/includes? swagger-html "\"validatorUrl\":\"https://example.com/validator\""))
     (is (not (str/includes? swagger-html "\"validatorUrl\":null")))))
+
+(deftest escape-html-copies-unicode-and-escapes-once
+  (is (= "" (ui/escape-html nil)))
+  (is (= "🐚&amp;lt;&lt;&gt;&#39;&quot;é" (ui/escape-html "🐚&lt;<>'\"é"))))

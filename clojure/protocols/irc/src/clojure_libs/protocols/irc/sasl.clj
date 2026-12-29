@@ -97,5 +97,8 @@
 
 (defn chunks [^bytes response]
   (let [encoded (encode response) size (count encoded)]
-    (cond-> (mapv #(subs encoded % (min size (+ % 400))) (range 0 size 400))
-      (zero? (mod size 400)) (conj "+"))))
+    (cond
+      (zero? size) ["+"]
+      (< size 400) [encoded]
+      :else (cond-> (mapv #(subs encoded % (min size (+ % 400))) (range 0 size 400))
+              (zero? (mod size 400)) (conj "+")))))

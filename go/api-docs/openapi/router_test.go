@@ -660,3 +660,26 @@ func TestGETWithInputMultipleQueryFields(t *testing.T) {
 		}
 	}
 }
+
+func TestInputPlanSharedAcrossRequests(t *testing.T) {
+	r := newRouter()
+	openapi.POST[CreateTaskInput, Task](r, "/projects/{projectId}/tasks",
+		func(_ *http.Request, in *CreateTaskInput) (*Task, error) {
+			return &Task{ID: in.ProjectID, Title: in.Title}, nil
+		})
+	var group sync.WaitGroup
+	for _, id := range []string{"red", "green", "blue", "gold"} {
+		group.Go(func() {
+			req := httptest.NewRequest(http.MethodPost, "/projects/"+id+"/tasks",
+				strings.NewReader(`{"title":"item-`+id+`","ProjectID":"body"}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			var task Task
+			if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &task) != nil || task.ID != id || task.Title != "item-"+id {
+				t.Errorf("wrong fields for %q: %d %s", id, rec.Code, rec.Body.String())
+			}
+		})
+	}
+	group.Wait()
+}
