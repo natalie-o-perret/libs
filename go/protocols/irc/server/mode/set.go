@@ -6,17 +6,18 @@ import (
 	"math/bits"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/natalie-o-perret/libs/go/protocols/irc/irc"
 )
 
 // Set stores the current mode state for a channel or user.
 type Set struct {
-	mu    sync.RWMutex
-	ascii [2]uint64
-	flags map[rune]bool     // custom flags outside ASCII
-	args  map[rune]string   // modes with a single argument (e.g. +k, +l)
-	lists map[rune][]string // list modes (e.g. +b ban list)
+	mu      sync.RWMutex
+	letters atomic.Uint64
+	flags   map[rune]bool     // custom flags outside the letter range
+	args    map[rune]string   // modes with a single argument (e.g. +k, +l)
+	lists   map[rune][]string // list modes (e.g. +b ban list)
 }
 
 // New creates an empty mode Set.
@@ -28,7 +29,8 @@ func New() *Set {
 func (s *Set) Clone() *Set {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := &Set{ascii: s.ascii, flags: maps.Clone(s.flags), args: maps.Clone(s.args)}
+	out := &Set{flags: maps.Clone(s.flags), args: maps.Clone(s.args)}
+	out.letters.Store(s.letters.Load())
 	if len(s.lists) > 0 {
 		out.lists = make(map[rune][]string, len(s.lists))
 	}
@@ -42,36 +44,21 @@ func (s *Set) Clone() *Set {
 
 // Has returns true if a simple flag mode is set.
 func (s *Set) Has(m rune) bool {
+	if mask := letterMask(m); mask != 0 {
+		return s.letters.Load()&mask != 0
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.has(m)
-}
-
-func (s *Set) has(m rune) bool {
-	if uint32(m) < 128 {
-		return s.ascii[m/64]&(1<<(m%64)) != 0
-	}
 	return s.flags[m]
 }
 
-func (s *Set) setFlag(m rune, enabled bool) {
-	if uint32(m) < 128 {
-		mask := uint64(1) << (m % 64)
-		if enabled {
-			s.ascii[m/64] |= mask
-		} else {
-			s.ascii[m/64] &^= mask
-		}
-		return
+// The entire ASCII range from A to z fits in a single word. A mode update
+// publishes all of its changes to that word at once.
+func letterMask(m rune) uint64 {
+	if m < 'A' || m > 'z' {
+		return 0
 	}
-	if !enabled {
-		delete(s.flags, m)
-		return
-	}
-	if s.flags == nil {
-		s.flags = make(map[rune]bool)
-	}
-	s.flags[m] = true
+	return 1 << (m - 'A')
 }
 
 // Arg returns the argument for an argument-bearing mode.
@@ -96,11 +83,8 @@ func (s *Set) String() string {
 	var sb strings.Builder
 	var args []string
 	sb.WriteByte('+')
-	for i, word := range s.ascii {
-		for word != 0 {
-			sb.WriteByte(byte(i*64 + bits.TrailingZeros64(word)))
-			word &= word - 1
-		}
+	for word := s.letters.Load(); word != 0; word &= word - 1 {
+		sb.WriteByte(byte('A' + bits.TrailingZeros64(word)))
 	}
 	for m := range s.flags {
 		sb.WriteRune(m)
@@ -149,15 +133,31 @@ func (s *Set) Apply(changes []irc.ModeChange, v ModeValidator) []irc.ModeChange 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	flags := s.letters.Load()
 	applied := make([]irc.ModeChange, 0, min(len(changes), 16))
 	for _, mc := range changes {
 		typ := v.Type(mc.Mode)
 		switch typ {
 		case TypeFlag:
-			if s.has(mc.Mode) != mc.Add {
-				s.setFlag(mc.Mode, mc.Add)
-				applied = append(applied, mc)
+			if mask := letterMask(mc.Mode); mask != 0 {
+				if (flags&mask != 0) == mc.Add {
+					continue
+				}
+				flags ^= mask
+			} else {
+				if s.flags[mc.Mode] == mc.Add {
+					continue
+				}
+				if mc.Add {
+					if s.flags == nil {
+						s.flags = make(map[rune]bool)
+					}
+					s.flags[mc.Mode] = true
+				} else {
+					delete(s.flags, mc.Mode)
+				}
 			}
+			applied = append(applied, mc)
 
 		case TypeArgAlways, TypeArgSet:
 			if mc.Add {
@@ -210,6 +210,7 @@ func (s *Set) Apply(changes []irc.ModeChange, v ModeValidator) []irc.ModeChange 
 			}
 		}
 	}
+	s.letters.Store(flags)
 	if len(applied) == 0 {
 		return nil
 	}

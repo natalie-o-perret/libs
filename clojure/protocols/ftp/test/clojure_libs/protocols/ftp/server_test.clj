@@ -11,8 +11,11 @@
   (:import [java.io IOException OutputStream]
            [java.net InetAddress InetSocketAddress ServerSocket Socket]
            [java.nio.charset StandardCharsets]
+           [java.util.concurrent TimeUnit]
            [org.apache.ftpserver.ftplet FileSystemFactory User UserManager]
-           [org.apache.ftpserver.usermanager.impl BaseUser]))
+           [org.apache.ftpserver.impl DefaultFtpServer]
+           [org.apache.ftpserver.usermanager.impl BaseUser]
+           [org.apache.mina.core.session DummySession IoEvent IoEventType]))
 
 (defn- observed-users [root attempts]
   (let [delegate (auth/static-users root [{:name "external" :password "external-secret" :write? true}])]
@@ -222,3 +225,46 @@
                 (is (refused? {:host "127.0.0.1" :port port}))
                 (is (thrown? IOException (client/noop! c))))
               (finally (when (.isConnected c) (.disconnect c))))))))))
+
+(deftest force-close-marks-control-closed-before-interrupting-data
+  (fixture/with-temp
+    (fn [root]
+      (with-open [running (server/start! {:root root :port 0 :users fixture/users})]
+        (let [c (client/connect (fixture/options running))
+              session (first (.getActiveSessions (:listener running)))
+              interrupt @#'server/interrupt-data!
+              closing? (promise)]
+          (try
+            (is (= 227 (:code (client/command! c "PASV"))))
+            (is (= 150 (.sendCommand c "STOR" "pending.txt")))
+            (with-redefs-fn {#'server/interrupt-data!
+                             (fn [connection]
+                               (deliver closing? (.isClosing session))
+                               (interrupt connection))}
+              #(server/stop! running))
+            (is (true? (deref closing? 0 :missing)))
+            (is (thrown? IOException (.completePendingCommand c)))
+            (finally (when (.isConnected c) (.disconnect c)))))))))
+
+(deftest late-close-event-cannot-leave-an-idle-worker
+  (fixture/with-temp
+    (fn [root]
+      (with-open [running (server/start! {:root root :port 0 :users fixture/users})]
+        (let [pool (.getThreadPoolExecutor (.getServerContext ^DefaultFtpServer (:instance running)))
+              session (DummySession.)
+              entered (promise)
+              release (promise)
+              processed (promise)
+              ;; Pause MINA after its shutdown check, before it queues the
+              ;; event and decides whether to add a worker.
+              event (proxy [IoEvent] [IoEventType/SESSION_CLOSED session nil]
+                      (getSession [] (deliver entered true) @release session)
+                      (run [] (deliver processed true)))
+              submit (future (.execute pool event))]
+          (try
+            (is (true? (deref entered 2000 :timeout)))
+            (server/stop! running)
+            (finally (deliver release true)))
+          (is (nil? (deref submit 2000 :timeout)))
+          (is (true? (deref processed 2000 :timeout)))
+          (is (.awaitTermination pool 2000 TimeUnit/MILLISECONDS)))))))

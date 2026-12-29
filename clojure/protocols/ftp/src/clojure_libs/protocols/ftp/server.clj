@@ -8,10 +8,11 @@
   (:import [java.io Closeable IOException]
            [java.net InetAddress]
            [java.util HashMap]
+           [java.util.concurrent TimeUnit]
            [java.util.regex Pattern]
            [org.apache.ftpserver ConnectionConfigFactory DataConnectionConfigurationFactory FtpServer FtpServerFactory]
            [org.apache.ftpserver.ftplet DefaultFtpReply DefaultFtplet FileSystemFactory FtpletResult FtpRequest FtpSession UserManager]
-           [org.apache.ftpserver.impl IODataConnectionFactory]
+           [org.apache.ftpserver.impl DefaultFtpServer IODataConnectionFactory]
            [org.apache.ftpserver.listener Listener ListenerFactory]
            [org.apache.ftpserver.message MessageResource MessageResourceFactory]
            [org.apache.ftpserver.ssl SslConfigurationFactory]
@@ -40,9 +41,17 @@
   (close [_]
     (locking stopped?
       (when (compare-and-set! stopped? false true)
-        (doseq [connection (vals @data-connections)] (interrupt-data! connection))
-        (doseq [^IoSession session (.getActiveSessions listener)] (.closeNow session))
-        (.stop instance)))))
+        (let [connections @data-connections
+              pool (.getThreadPoolExecutor (.getServerContext ^DefaultFtpServer instance))]
+          ;; MINA 2.2.4 can add a worker for a close event after shutdown
+          ;; has queued its exit signals. Bound that worker's final idle
+          ;; poll so Apache's five-second termination wait doesn't expire.
+          (.setKeepAliveTime pool 100 TimeUnit/MILLISECONDS)
+          ;; Mark controls closed before STOR can report a failed data
+          ;; connection. onDisconnect can remove entries, so use the snapshot.
+          (doseq [^IoSession session (.getActiveSessions listener)] (.closeNow session))
+          (doseq [connection (vals connections)] (interrupt-data! connection))
+          (.stop instance))))))
 
 (defn address [server]
   {:host (.getServerAddress ^Listener (:listener server))

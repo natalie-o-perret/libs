@@ -11,3 +11,6 @@ fi
 go build "${build[@]}" -o "$tools/" tool
 go build "${build[@]}" -o "$tools/measure" .
 BENCH_BIN="$tools" "$tools/measure" "$@"
+if [[ -n ${BENCH_STARTUP:-} ]]; then
+  python3 -B ../startup.py "$BENCH_STARTUP" goapi-gen "$tools/goapi-gen"
+fi

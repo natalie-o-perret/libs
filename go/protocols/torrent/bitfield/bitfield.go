@@ -39,16 +39,18 @@ func (b Bitfield) Set(i int) {
 
 // Count returns the number of pieces marked as received.
 func (b Bitfield) Count() int {
-	n := 0
-	// Population count is independent of the wire bit order.
-	// Group words to amortise the loop and the CPU feature check.
+	// Keep independent partial counts so a processor can start counting
+	// the next word before the previous addition completes. Wire bit order
+	// does not change the population count.
+	var first, second, third, fourth int
 	for len(b) >= 32 {
-		n += bits.OnesCount64(binary.LittleEndian.Uint64(b))
-		n += bits.OnesCount64(binary.LittleEndian.Uint64(b[8:]))
-		n += bits.OnesCount64(binary.LittleEndian.Uint64(b[16:]))
-		n += bits.OnesCount64(binary.LittleEndian.Uint64(b[24:]))
+		first += bits.OnesCount64(binary.LittleEndian.Uint64(b))
+		second += bits.OnesCount64(binary.LittleEndian.Uint64(b[8:]))
+		third += bits.OnesCount64(binary.LittleEndian.Uint64(b[16:]))
+		fourth += bits.OnesCount64(binary.LittleEndian.Uint64(b[24:]))
 		b = b[32:]
 	}
+	n := (first + second) + (third + fourth)
 	for len(b) >= 8 {
 		n += bits.OnesCount64(binary.LittleEndian.Uint64(b))
 		b = b[8:]

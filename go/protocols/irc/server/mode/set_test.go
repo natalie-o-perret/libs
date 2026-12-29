@@ -102,3 +102,16 @@ func TestCloneFlagsAndLazyStorage(t *testing.T) {
 		t.Fatal("ban list")
 	}
 }
+
+func TestFlagChangesAndCloneAcrossRanges(t *testing.T) {
+	s := mode.New()
+	applied := s.Apply(irc.ParseModeString("+AAz1ø-z1+A", nil), anyFlags{})
+	if len(applied) != 6 || !s.Has('A') || !s.Has('ø') || s.Has('z') || s.Has('1') {
+		t.Fatalf("changes %v, state %s", applied, s)
+	}
+	clone := s.Clone()
+	clone.Apply(irc.ParseModeString("-Aø+z1", nil), anyFlags{})
+	if s.String() != "+Aø" || clone.String() != "+z1" {
+		t.Fatalf("sets %s and %s", s, clone)
+	}
+}

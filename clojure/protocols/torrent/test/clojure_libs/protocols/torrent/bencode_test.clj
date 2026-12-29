@@ -68,3 +68,12 @@
     (doseq [n [0 1 9 10 99 100 999 1000 65536]]
       (let [data (byte-array n)]
         (is (Arrays/equals data ^bytes (decode (b/encode data))))))))
+
+(deftest decoded-keys-never-alias-the-input
+  (doseq [n [0 1 31 32 33 128]]
+    (let [k (mapv #(mod (+ 128 %) 256) (range n))
+          data (b/encode {k 7})
+          decoded (b/decode data)]
+      (Arrays/fill ^bytes data (byte 0))
+      (is (= {k 7} decoded))
+      (is (= (conj k 255) (conj (first (keys decoded)) 255))))))

@@ -79,6 +79,17 @@ class ArchiveTests(unittest.TestCase):
             self.check(f"{len(data)}\tdata\n".encode())
             self.check(data, "0")
 
+    def test_selected_member_across_buffer_boundaries(self):
+        for size in (65535, 65536, 65537, 3 * 65536 + 1):
+            with self.subTest(size=size):
+                data = bytes(range(256)) * (size // 256) + bytes(range(size % 256))
+                with zipfile.ZipFile(self.file, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("a", b"before")
+                    archive.writestr("selected", data)
+                    archive.writestr("b", b"after")
+                self.check(data, "1")
+                self.check(b"after", "2")
+
     def test_compressed_member_limit(self):
         # The filter does not provide a size header. Count decoded bytes.
         with gzip.open(self.file, "wb", compresslevel=1) as stream:

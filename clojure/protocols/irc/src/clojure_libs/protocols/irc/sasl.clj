@@ -47,14 +47,24 @@
         (try (.getEncoded (.generateSecret (SecretKeyFactory/getInstance "PBKDF2WithHmacSHA512") spec))
              (finally (.clearPassword spec)))))))
 
+(defn- credential! [^String s]
+  (when-not (and (string? s)
+                 (<= (.length s) 4096)
+                 (neg? (.indexOf s (int 0)))
+                 (neg? (.indexOf s (int 13)))
+                 (neg? (.indexOf s (int 10)))
+                 (<= (message/utf8-size s) 4096))
+    (throw (ex-info "Invalid SASL credentials" {}))))
+
 (defn mechanism
   "Creates fresh per-connection state. SCRAM uses the established Ongres implementation."
   [{:keys [mechanism username password authzid] :or {mechanism "PLAIN" authzid ""}}]
   (let [name (message/upper-case mechanism)]
     (when-not (mechanisms name) (throw (ex-info "Unsupported SASL mechanism" {:mechanism name})))
-    (doseq [s (if (= name "EXTERNAL") [authzid] [username password authzid])]
-      (when-not (and (string? s) (not (re-find #"[\x00\r\n]" s)) (<= (message/utf8-size s) 4096))
-        (throw (ex-info "Invalid SASL credentials" {}))))
+    (when-not (= name "EXTERNAL")
+      (credential! username)
+      (credential! password))
+    (credential! authzid)
     (when (and (str/starts-with? name "SCRAM") (seq authzid))
       (throw (ex-info "SCRAM authzid is not supported" {})))
     (let [session (when (str/starts-with? name "SCRAM")

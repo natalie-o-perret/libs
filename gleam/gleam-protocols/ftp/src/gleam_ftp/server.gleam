@@ -193,18 +193,10 @@ pub fn get(session: Session, path: String) -> Result(BitArray, String) {
   }
 }
 
-fn parent(path: String) -> String {
-  case string.split(path, "/") {
-    ["", _] -> "/"
-    parts -> {
-      let parent = parts |> list.reverse |> list.drop(1) |> list.reverse
-      case string.join(parent, "/") {
-        "" -> "/"
-        other -> other
-      }
-    }
-  }
-}
+// Virtual paths are already canonical absolute paths. Work backwards from
+// the last slash, without splitting and rejoining every parent component.
+@external(erlang, "ftp_filesystem_ffi", "parent")
+fn parent(path: String) -> String
 
 fn parent_exists(session: Session, path: String) -> Result(Nil, String) {
   case dict.get(session.entries, parent(path)) {

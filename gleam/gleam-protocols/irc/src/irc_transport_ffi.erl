@@ -1,5 +1,5 @@
 -module(irc_transport_ffi).
--export([trim/1, strip_line_end/1, connect/3, connect_tls/3, send/2, receive_line/1, close/1, listen/1,
+-export([words/1, trim/1, strip_line_end/1, connect/3, connect_tls/3, send/2, receive_line/1, close/1, listen/1,
          listen_on/2, accept/1, accept_client/1, acceptors/2, setopts/2,
          handoff/2, close_listener/1, connect_data/2, listen_data/0, read_data/2]).
 
@@ -163,3 +163,6 @@ trim_tail(Text, N) ->
         32 -> trim_tail(Text, N - 1);
         _ -> binary:part(Text, 0, N)
     end.
+
+%% DCC separates arguments with one or more literal spaces.
+words(Text) -> binary:split(Text, <<" ">>, [global, trim_all]).

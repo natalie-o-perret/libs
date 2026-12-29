@@ -63,3 +63,9 @@
     (is (= port (ftp/parse-epsv-reply {:code 229 :text text}))))
   (doseq [text ["(!!!０!)" "(|||000001|)" "(|||+1|)" "(|||1|)\r" "(  12 )"]]
     (is (thrown? clojure.lang.ExceptionInfo (ftp/parse-epsv-reply {:code 229 :text text})))))
+
+(deftest epsv-selects-first-complete-parenthesised-field
+  (is (= 25 (ftp/parse-epsv-reply {:code 229 :text "note (nested (!!!25!)) (|||80|)"})))
+  (is (= 21 (ftp/parse-epsv-reply {:code 229 :lines ["first" ")(|||21|)"]})))
+  (doseq [text ["(" ")" "(|||21|" "(bad) (|||21|)" "((((" "())"]]
+    (is (thrown? clojure.lang.ExceptionInfo (ftp/parse-epsv-reply {:code 229 :text text})))))

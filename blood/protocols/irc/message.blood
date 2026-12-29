@@ -67,16 +67,29 @@ pub fn parse(raw: str) -> Message from {} fails { Error } {
         at = space + 1
         while at < end && text.byte(at) == 32 { at = at + 1 }
     }
-    let words: Vec<str> = []
-    while at < end {
-        if text.byte(at) == 58 { words.push(text[at + 1..end].clone()); break }
+    if at >= end { fail Error.InvalidLine }
+    // Parse the command separately so the parameter vector can be moved
+    // directly into the result. Retain the permissive trailing-word case.
+    let command = ""
+    if text.byte(at) == 58 {
+        command = upper(text[at + 1..end].clone())
+        at = end
+    } else {
         let space = text.find_from(" ", at) ?? end
-        words.push(text[at..space].clone())
+        command = upper(text[at..space].clone())
         at = space
-        while at < end && text.byte(at) == 32 { at = at + 1 }
     }
-    if words.is_empty() || words[0].is_empty() { fail Error.InvalidLine }
-    Message { tags: move tags, prefix: move prefix, command: upper(words[0]), params: words.slice(1, words.len()) }
+    if command.is_empty() { fail Error.InvalidLine }
+    let params: Vec<str> = []
+    while at < end {
+        while at < end && text.byte(at) == 32 { at = at + 1 }
+        if at == end { break }
+        if text.byte(at) == 58 { params.push(text[at + 1..end].clone()); break }
+        let space = text.find_from(" ", at) ?? end
+        params.push(text[at..space].clone())
+        at = space
+    }
+    Message { tags: move tags, prefix: move prefix, command: move command, params: move params }
 }
 
 pub fn format(msg: Message) -> str {

@@ -200,3 +200,15 @@
                             ["select id, case when id = ? then ? else name end as name from users where id >= ? order by id"
                              2 nil 1])))
       (is (= [1 "Alice" 2 nil] @calls)))))
+
+(deftest compact-and-wide-rows-have-independent-persistent-values
+  (with-open [db (database)]
+    (doseq [n [0 1 8 9 20]]
+      (let [keys (range n)
+            bindings (apply scan/mapper (map #(scan/column (str "F" %) % inc) keys))
+            fields (str/join ", " (cons "name" (map #(str "id as F" %) keys)))
+            [a b] (sql/query-all db bindings [(str "select " fields " from users order by id")])]
+        (is (= (zipmap keys (repeat 2)) a))
+        (is (= (zipmap keys (repeat 3)) b))
+        (is (= :new (:extra (assoc a :extra :new))))
+        (is (not (contains? a :extra)))))))

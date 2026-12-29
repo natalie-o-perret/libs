@@ -212,3 +212,12 @@ pub fn replacing_a_file_releases_its_previous_quota_test() {
   let assert Ok(saved) = server.put(replaced, "/b", block)
   server.get(saved, "/a") |> should.equal(Ok(<<>>))
 }
+
+pub fn virtual_parent_after_normalisation_test() {
+  let session = server.new(fn(_, _) { False })
+  let assert Ok(session) = server.put(session, "/α/../β", <<42>>)
+  server.get(session, "/β") |> should.equal(Ok(<<42>>))
+  server.put(session, "/β/α", <<1>>) |> should.be_error
+  server.put(session, "/missing/α/../β", <<1>>) |> should.be_error
+  server.put(session, "/β/../..", <<1>>) |> should.be_error
+}

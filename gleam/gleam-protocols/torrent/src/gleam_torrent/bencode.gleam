@@ -224,10 +224,18 @@ fn unique(pairs: List(#(BitArray, Value))) -> Result(Nil, String) {
   }
 }
 
+/// Find an optional field in a decoded dictionary without constructing a
+/// diagnostic string for a missing key.
+@external(erlang, "torrent_ffi", "lookup")
+pub fn lookup(
+  fields: List(#(BitArray, Value)),
+  key: String,
+) -> Result(Value, Nil)
+
 pub fn get(value: Value, key: String) -> Result(Value, String) {
   case value {
     Dictionary(pairs) ->
-      list.key_find(pairs, bit_array.from_string(key))
+      lookup(pairs, key)
       |> result.map_error(fn(_) { "missing key: " <> key })
     _ -> Error("expected dictionary")
   }

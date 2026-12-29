@@ -13,10 +13,19 @@ Line :: [].{
 		line = Text.strip_crlf(raw)
 		(tags, after_tags) = (if (line == "") Err(Empty) else split_tags(line))?
 		(prefix, rest) = split_prefix(after_tags)?
-		match split_params(rest, []) {
-			[] => Err(NoCommand)
-			[command, .. as params] => Ok({ tags, prefix, command: command.with_ascii_uppercased(), params })
+		# Keep the command out of the parameter list.
+		if rest == "" {
+			return Err(NoCommand)
 		}
+		(verb, params) = if rest.starts_with(":") {
+			(rest.drop_prefix(":"), [])
+		} else {
+			match rest.split_first(" ") {
+				Ok({ before, after }) => (before, split_params(Text.trim_spaces(after), []))
+				Err(NotFound) => (rest, [])
+			}
+		}
+		Ok({ tags, prefix, command: verb.with_ascii_uppercased(), params })
 	}
 
 	format : Message -> Str
@@ -86,3 +95,5 @@ expect Line.parse(":nick!user PRIVMSG #c :hi there").map_ok(Line.format) == Ok("
 expect roundtrip(":nick!user@host PRIVMSG #channel :hello world")
 expect roundtrip("CAP * LS :sasl multi-prefix")
 expect roundtrip("@a=x\\sy\\:z;flag PRIVMSG #c :")
+expect Line.parse("PING   :\r\n").map_ok(|msg| msg.params) == Ok([""])
+expect Line.parse(":nick :word and more").map_ok(|msg| msg.command) == Ok("WORD AND MORE")

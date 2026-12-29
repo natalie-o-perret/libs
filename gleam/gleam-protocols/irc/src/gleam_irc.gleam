@@ -77,29 +77,24 @@ pub fn parse(raw: String) -> Result(Message, String) {
 @external(erlang, "binary", "split")
 fn split_byte(text: String, separator: String) -> List(String)
 
-fn split_once(
-  text: String,
-  separator: String,
-) -> Result(#(String, String), Nil) {
+fn split_optional(text: String, separator: String) -> #(String, String) {
   case split_byte(text, separator) {
-    [first, rest] -> Ok(#(first, rest))
-    _ -> Error(Nil)
+    [first, rest] -> #(first, rest)
+    _ -> #(text, "")
   }
 }
 
 fn split_required(text: String) -> Result(#(String, String), String) {
-  case split_once(text, " ") {
-    Ok(#("", _)) -> Error("empty token")
-    Ok(#(a, b)) -> Ok(#(a, trim_spaces(b)))
-    Error(_) -> Error("missing separator")
+  case split_byte(text, " ") {
+    ["", _] -> Error("empty token")
+    [a, b] -> Ok(#(a, trim_spaces(b)))
+    _ -> Error("missing separator")
   }
 }
 
 fn token(text: String) -> #(String, String) {
-  case split_once(text, " ") {
-    Ok(#(a, b)) -> #(a, trim_spaces(b))
-    Error(_) -> #(text, "")
-  }
+  let #(word, tail) = split_optional(text, " ")
+  #(word, trim_spaces(tail))
 }
 
 fn parameters(text: String) -> List(String) {
@@ -151,14 +146,8 @@ fn ascii_letters(
 }
 
 fn parse_prefix(text: String) -> Prefix {
-  let host = case split_once(text, "@") {
-    Ok(pair) -> pair
-    Error(_) -> #(text, "")
-  }
-  let user = case split_once(host.0, "!") {
-    Ok(pair) -> pair
-    Error(_) -> #(host.0, "")
-  }
+  let host = split_optional(text, "@")
+  let user = split_optional(host.0, "!")
   Prefix(user.0, user.1, host.1)
 }
 
@@ -179,10 +168,7 @@ fn prefix_string(prefix: Prefix) -> String {
 }
 
 fn parse_tag(text: String) -> Result(#(String, String), String) {
-  let pair = case split_once(text, "=") {
-    Ok(pair) -> pair
-    Error(_) -> #(text, "")
-  }
+  let pair = split_optional(text, "=")
   case pair.0 == "" {
     True -> Error("empty tag key")
     False -> Ok(#(pair.0, unescape(string.to_graphemes(pair.1))))

@@ -121,7 +121,14 @@ func Parse(raw string) (*Message, error) {
 		return nil, fmt.Errorf("irc: empty message")
 	}
 
-	msg := &Message{}
+	// Keep the common parameter list and optional prefix in one allocation
+	// with the message. Longer parameter lists grow normally through append.
+	frame := new(struct {
+		Message
+		prefix Prefix
+		fields [4]string
+	})
+	msg := &frame.Message
 
 	// --- tags (@key=value;key2=value2 ...) ---
 	if raw[0] == '@' {
@@ -139,7 +146,8 @@ func Parse(raw string) (*Message, error) {
 		if idx < 0 {
 			return nil, fmt.Errorf("irc: malformed message: no space after prefix")
 		}
-		msg.Prefix = parsePrefix(raw[1:idx])
+		frame.prefix = parsePrefix(raw[1:idx])
+		msg.Prefix = &frame.prefix
 		raw = strings.TrimLeft(raw[idx+1:], " ")
 	}
 
@@ -149,7 +157,7 @@ func Parse(raw string) (*Message, error) {
 	}
 
 	// Reserve space for the command, target and typical parameters.
-	msg.Params = make([]string, 0, 4)
+	msg.Params = frame.fields[:0]
 	for raw != "" {
 		if raw[0] == ':' {
 			// trailing parameter — everything after the colon
@@ -241,8 +249,8 @@ func MustParse(raw string) *Message {
 
 // --- helpers -----------------------------------------------------------------
 
-func parsePrefix(s string) *Prefix {
-	p := &Prefix{}
+func parsePrefix(s string) Prefix {
+	var p Prefix
 	if at := strings.IndexByte(s, '@'); at >= 0 {
 		p.Host = s[at+1:]
 		s = s[:at]

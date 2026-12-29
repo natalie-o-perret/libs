@@ -82,3 +82,15 @@ func compactJSON(value any) string {
 	}
 	return string(encoded)
 }
+
+func plainCell(value string) bool {
+	if len(value) > maxCellWidth {
+		return false
+	}
+	for i := range len(value) {
+		if value[i] < 32 || value[i] > 126 {
+			return false
+		}
+	}
+	return true
+}

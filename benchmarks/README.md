@@ -95,6 +95,14 @@ mkdir results
 BENCH_RESULTS="$PWD/results" bash benchmarks/run.sh "$lang"
 ```
 
+Each three-pass run also records a separate `-usage.tsv` per pass.
+[Startup probes](startup.py) launch the same executables with no media
+arguments or with `goapi-gen -h`. They check the expected usage diagnostic
+and exit code after one warm-up and keep seven wall times in nanoseconds.
+This is a proxy for launch, argument handling and shutdown. It includes
+error formatting for media and omits work loaded lazily when opening a file.
+The full comparisons always include startup, with no subtraction.
+
 The snapshot was collected on a shared Linux x86-64 AMD EPYC 9V74 host,
 with CPython 3.12.16, FFmpeg 6.1.1, bsdtar 3.7.4 and gzip 1.13. It combines
 suite runs and targeted reruns after changes. The repeat used full runs

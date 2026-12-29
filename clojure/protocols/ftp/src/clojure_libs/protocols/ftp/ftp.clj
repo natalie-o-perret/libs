@@ -155,19 +155,23 @@
      :port (port! (+ (* 256 (Long/parseLong (parts 4))) (Long/parseLong (parts 5))))}))
 
 (defn parse-epsv-reply [reply]
-  (let [text (passive-text reply 229)
-        match (re-matcher #"\(([^()]*)\)" text)
-        ^String body (when (.find match) (.group match 1))]
-    (when-not (and body (<= 4 (.length body) 9)
-                   (<= 33 (int (.charAt body 0)) 126)
-                   (= (.charAt body 0) (.charAt body 1) (.charAt body 2)))
+  (let [^String text (passive-text reply 229)
+        open (.indexOf text "(")
+        close (.indexOf text ")" (inc open))
+        ;; Like PASV, use the first complete, innermost parenthesised field.
+        start (inc (.lastIndexOf text "(" close))]
+    (when-not (and (pos? start) (<= 4 (- close start) 9))
       (throw (ex-info "Malformed EPSV reply" {})))
-    ;; Some servers omit the final delimiter. Keep the port ASCII-only.
-    (let [last-index (dec (.length body))
-          end (if (= (.charAt body last-index) (.charAt body 0)) last-index (.length body))]
-      (when-not (<= 4 end 8) (throw (ex-info "Malformed EPSV reply" {})))
-      (loop [index 3 port 0]
+    (let [delimiter (.charAt text start)
+          ;; Some servers omit the final delimiter.
+          end (if (= delimiter (.charAt text (dec close))) (dec close) close)
+          digits (+ start 3)]
+      (when-not (and (<= 33 (int delimiter) 126)
+                     (= delimiter (.charAt text (inc start)) (.charAt text (+ start 2)))
+                     (<= 1 (- end digits) 5))
+        (throw (ex-info "Malformed EPSV reply" {})))
+      (loop [index digits port 0]
         (if (= index end) (port! port)
-            (let [digit (- (int (.charAt body index)) 48)]
+            (let [digit (- (int (.charAt text index)) 48)]
               (when-not (<= 0 digit 9) (throw (ex-info "Malformed EPSV reply" {})))
               (recur (inc index) (+ (* 10 port) digit))))))))

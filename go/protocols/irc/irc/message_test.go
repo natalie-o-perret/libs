@@ -153,3 +153,22 @@ func TestParseModeString(t *testing.T) {
 		t.Errorf("change[2] wrong: %+v", changes[2])
 	}
 }
+
+func TestParseLongParameterListOwnsStorage(t *testing.T) {
+	msg := irc.MustParse(":nick!user@host cmd one two three four five :six seven")
+	if len(msg.Params) != 6 || msg.Param(3) != "four" || msg.Trailing() != "six seven" {
+		t.Fatalf("wrong parameters %v", msg.Params)
+	}
+	clone := msg.Clone()
+	msg.Prefix.Nick = "other"
+	msg.Params[0] = "changed"
+	if got := clone.String(); got != ":nick!user@host CMD one two three four five :six seven" {
+		t.Fatal(got)
+	}
+	short := irc.MustParse("PRIVMSG #chat :hello")
+	other := irc.MustParse("PRIVMSG #chat :world")
+	short.Params[1] = "changed"
+	if other.Trailing() != "world" {
+		t.Fatal("shared message storage")
+	}
+}

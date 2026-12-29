@@ -265,3 +265,15 @@ pub fn line_end_credentials_and_pack_boundaries_test() {
   xdcc.parse_notice(" #2 1x [1.5k] café  ")
   |> should.equal(Ok(xdcc.Pack(2, 1, 1536, "café")))
 }
+
+pub fn separators_preserve_optional_parts_test() {
+  dcc.parse_send("  café   1  2  3   4  ")
+  |> should.equal(Ok(dcc.Offer("café", 1, 2, 3, 4)))
+  dcc.parse_send("a 1 2 3 4 5") |> should.be_error
+  let assert Ok(msg) = gleam_irc.parse("@flag;a=b=c :n@host  piNg   :one two")
+  msg.tags |> should.equal([#("flag", ""), #("a", "b=c")])
+  msg.prefix |> should.equal(Some(gleam_irc.Prefix("n", "", "host")))
+  msg.command |> should.equal("PING")
+  msg.params |> should.equal(["one two"])
+  gleam_irc.parse(":missing") |> should.be_error
+}
