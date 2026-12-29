@@ -8,11 +8,13 @@ name: Blood
     paths:
       - 'blood/**'
       - '.github/workflows/blood.yml'
+      - '.github/scripts/ubuntu-install.sh'
       - '.github/scripts/blood-*'
   pull_request:
     paths:
       - 'blood/**'
       - '.github/workflows/blood.yml'
+      - '.github/scripts/ubuntu-install.sh'
       - '.github/scripts/blood-*'
 
 permissions:
@@ -47,8 +49,7 @@ jobs:
           persist-credentials: false
       - name: Build pinned barcode dependency
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cmake ninja-build g++
+          bash "$GITHUB_WORKSPACE/.github/scripts/ubuntu-install.sh" --no-install-recommends cmake ninja-build g++
           curl -fsSL "https://api.github.com/repos/zxing-cpp/zxing-cpp/tarball/287c85df6f961c8efbfb5ffd736cd9457b8b890e" -o "$RUNNER_TEMP/zxing-src.tar.gz"
           echo "930380ac6654c5fc8c4e159f64c3349bda4c2c6b37b65ae66672f7e1f0f6dd9a  $RUNNER_TEMP/zxing-src.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/zxing-src"
@@ -123,8 +124,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Use shared toolchain
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang lld libc6-dev libssl-dev openssl ca-certificates python3 nodejs
+          bash "$GITHUB_WORKSPACE/.github/scripts/ubuntu-install.sh" --no-install-recommends clang lld libc6-dev libssl-dev openssl ca-certificates python3 nodejs
           mkdir -p "$RUNNER_TEMP/toolchain/blood"
           tar -xzf "$RUNNER_TEMP/blood-sdk.tar.gz" -C "$RUNNER_TEMP/toolchain/blood"
           tar -xzf "$RUNNER_TEMP/zxing-native.tar.gz" -C "$RUNNER_TEMP/toolchain"
