@@ -4,22 +4,21 @@ Base64 :: [].{
 	## One pass over the bytes: every 3 bytes, the 24 bits become 4 characters.
 	encode : List(U8) -> Str
 	encode = |bytes| {
-		start = { group: 0, count: 0, out: List.reserve([], (bytes.len() + 2) // 3 * 4) }
-		final = bytes.fold(
-			start,
-			|state, byte| {
-				group = state.group.shl_wrap(8).bitwise_or(byte.to_u32())
-				match state.count {
-					2 => { group: 0, count: 0, out: push_symbols(state.out, group, 4) }
-					_ => { group, count: state.count + 1, out: state.out }
-				}
-			},
-		)
+		var $out = List.reserve([], (bytes.len() + 2) // 3 * 4)
+		var $at = 0.U64
+		while $at + 3 <= bytes.len() {
+			first = bytes.get($at).ok_or(0).to_u32().shl_wrap(16)
+			second = bytes.get($at + 1).ok_or(0).to_u32().shl_wrap(8)
+			third = bytes.get($at + 2).ok_or(0).to_u32()
+			$out = push_symbols($out, first.bitwise_or(second).bitwise_or(third), 4)
+			$at = $at + 3
+		}
+		tail = bytes.drop_first($at)
 		Str.from_utf8_lossy(
-			match final.count {
-				1 => push_symbols(final.out, final.group.shl_wrap(16), 2).concat(['=', '='])
-				2 => push_symbols(final.out, final.group.shl_wrap(8), 3).append('=')
-				_ => final.out
+			match tail {
+				[a] => push_symbols($out, a.to_u32().shl_wrap(16), 2).concat(['=', '='])
+				[a, b] => push_symbols($out, a.to_u32().shl_wrap(16).bitwise_or(b.to_u32().shl_wrap(8)), 3).append('=')
+				_ => $out
 			},
 		)
 	}

@@ -480,3 +480,19 @@ pub fn interrupter_cleanup_test() {
   })
   |> should.equal(Ok(Nil))
 }
+
+pub fn execute_rejects_returning_before_writing_and_releases_statement_test() {
+  database(fn(db) {
+    sql.execute(db, "INSERT INTO products(id) VALUES(99) RETURNING id", [])
+    |> should.be_error
+    sql.execute(db, "INSERT INTO products(id) VALUES(?)", [
+      sql.Integer(9_223_372_036_854_775_808),
+    ])
+    |> should.be_error
+    use _ <- result.try(
+      sql.execute(db, "INSERT INTO products(id) VALUES(42)", []),
+    )
+    sql.query_all(db, "SELECT id AS n FROM products", [], integer())
+  })
+  |> should.equal(Ok([42]))
+}

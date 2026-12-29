@@ -407,3 +407,20 @@ pub fn barcode_other_encoders_test() {
   barcode.dimension(barcode.QrCode) |> should.equal(2)
   barcode.dimension(barcode.Code39) |> should.equal(1)
 }
+
+pub fn compact_limits_and_spelling_test() {
+  json.compact(" { \"a\" : 1e9, \"a\" : -0, \"s\":\"x \\\" y\" } ")
+  |> should.equal(Ok("{\"a\":1e9,\"a\":-0,\"s\":\"x \\\" y\"}"))
+  json.compact("null true") |> should.be_error
+  let nested = string.repeat("[", 127) <> "0" <> string.repeat("]", 127)
+  json.compact(nested) |> should.equal(Ok(nested))
+  json.compact("[" <> nested <> "]") |> should.be_error
+}
+
+pub fn table_graphemes_and_controls_test() {
+  let rows = [
+    gleam_data.object([#("a", Text("e\u{301}")), #("b", Text("x\ty\rz\n"))]),
+  ]
+  pretty.table(rows)
+  |> should.equal(Ok("A | B\n--+----------\ne\u{301} | x\\ty\\rz\\n\n"))
+}

@@ -238,3 +238,19 @@
   (doseq [new-encoder [json/new-encoder yaml/new-encoder toml/new-encoder]]
     (let [out (proxy [StringWriter] [] (write [& _] (throw (java.io.IOException. "write failed"))))]
       (is (thrown? Exception ((new-encoder out) {"a" 1}))))))
+
+(deftest repeated-xml-parsing-is-isolated
+  (let [parse (fn [id]
+                (dotimes [_ 3]
+                  (is (= [id] (get-in (xml/unmarshal (str "<doc>" id "</doc>"))
+                                      [:content 0 :content])))
+                  (is (not (xml/valid? "<!DOCTYPE doc><doc/>")))
+                  (is (not (xml/valid? "<bad>")))
+                  (is (xml/valid? "<clean/>"))))]
+    (run! deref (mapv #(future (parse %)) ["one" "two" "three"]))))
+
+(deftest string-and-reader-use-the-same-utf16-limit
+  (with-redefs [internal/max-input-chars 3]
+    (doseq [source [identity #(StringReader. %)]]
+      (is (= "a🌏" (internal/text (source "a🌏"))))
+      (is (thrown? clojure.lang.ExceptionInfo (internal/text (source "a🌏b")))))))

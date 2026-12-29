@@ -113,3 +113,12 @@ test "bounds recursion before traversing a deeply constructed value" {
         assert (try without_os_errors(value)) == Result.Err(Error.TooDeep)
     }
 }
+
+priv layer Short: std.sys.Random {
+    fn bytes(n: u64) -> Vec<u8> { [1] }
+}
+
+test "rejects a short entropy read for a hexadecimal identifier" {
+    let value = std.json.Value.Str { value: "0011223344556677" }
+    provide { Short } { assert (try without_os_errors(value)) == Result.Err(Error.EntropyStalled) }
+}

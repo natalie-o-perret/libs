@@ -55,21 +55,27 @@ scope_connection(Connection, Run) ->
     end.
 
 with_cursor(Connection, Sql, Args, Run) ->
+    with_statement(Connection, Sql, Args, fun(_, Statement, Names) ->
+        Ref = make_ref(),
+        put({?MODULE, cursor, Ref}, active),
+        try Run({cursor, self(), Ref, Connection, Statement, Names})
+        after erase({?MODULE, cursor, Ref})
+        end
+    end).
+
+%% Preparation, parameter checks and finalisation are shared. Only a
+%% user-visible cursor needs an owner token and sticky terminal states.
+with_statement(Connection, Sql, Args, Run) ->
     case validate(Connection) of
         {ok, Raw} ->
             case esqlite3:prepare(Raw, Sql) of
                 {ok, Statement} ->
-                    Ref = make_ref(),
-                    put({?MODULE, cursor, Ref}, active),
                     try
                         case initialise(Statement, Args) of
-                            {ok, Names} -> Run({cursor, self(), Ref, Connection,
-                                               Statement, Names});
+                            {ok, Names} -> Run(Raw, Statement, Names);
                             Error -> Error
                         end
-                    after
-                        erase({?MODULE, cursor, Ref}),
-                        finalize(Statement)
+                    after finalize(Statement)
                     end;
                 {error, Reason} -> db_error(<<"prepare">>, Reason)
             end;
@@ -136,16 +142,16 @@ fail_cursor(Ref, Reason) ->
     Error.
 
 execute(Connection, Sql, Args) ->
-    with_cursor(Connection, Sql, Args, fun
-      ({cursor, _, _, _, _, [_ | _]}) -> {error, unexpected_rows};
-      (Cursor) ->
-        case next(Cursor) of
-            {ok, none} ->
-                {ok, Raw} = validate(Connection),
-                {ok, {execution, esqlite3:changes(Raw), esqlite3:last_insert_rowid(Raw)}};
-            {ok, {some, _}} -> {error, unexpected_rows};
-            Error -> Error
-        end
+    with_statement(Connection, Sql, Args, fun
+        (_, _, [_ | _]) -> {error, unexpected_rows};
+        (Raw, Statement, []) ->
+            case esqlite3:step(Statement) of
+                '$done' ->
+                    {ok, {execution, esqlite3:changes(Raw), esqlite3:last_insert_rowid(Raw)}};
+                '$busy' -> db_error(<<"step">>, busy);
+                {error, Reason} -> db_error(<<"step">>, Reason);
+                Row when is_list(Row) -> {error, unexpected_rows}
+            end
     end).
 
 with_transaction(Connection = {connection, Owner, Ref, _, Scope}, Run) ->

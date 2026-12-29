@@ -1,22 +1,20 @@
 (ns clojure-libs.data.internal
   (:require [clojure-libs.data :as data])
-  (:import [java.io InputStream InputStreamReader OutputStream Reader StringReader Writer]
+  (:import [java.io InputStream InputStreamReader OutputStream Reader Writer]
            [java.nio.charset CodingErrorAction StandardCharsets]
            [java.util ArrayList LinkedHashMap Map]))
 
 (def max-input-chars (* 8 1024 1024))
 (def eof ::eof)
 
-(defn text
-  "Read at most 8 Mi UTF-16 chars without closing caller-owned streams."
+(defn- read-text
   [input]
   (let [^Reader reader
         (cond
-          (string? input) (StringReader. input)
           (instance? Reader input) input
           (or (bytes? input) (instance? InputStream input))
           (InputStreamReader.
-           (if (bytes? input) (java.io.ByteArrayInputStream. input) input)
+           ^InputStream (if (bytes? input) (java.io.ByteArrayInputStream. input) input)
            (doto (.newDecoder StandardCharsets/UTF_8)
              (.onMalformedInput CodingErrorAction/REPORT)
              (.onUnmappableCharacter CodingErrorAction/REPORT)))
@@ -32,6 +30,14 @@
               (throw (ex-info "Input exceeds the 8 Mi character limit" {})))
             (.append out buffer 0 n)
             (recur)))))))
+
+(defn text
+  "Read at most 8 Mi UTF-16 chars without closing caller-owned streams."
+  [input]
+  (if (string? input)
+    (if (<= (count input) max-input-chars) input
+        (throw (ex-info "Input exceeds the 8 Mi character limit" {})))
+    (read-text input)))
 
 (defn write-text! [output ^String value]
   (cond

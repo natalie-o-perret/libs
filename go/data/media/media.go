@@ -51,3 +51,17 @@ func Open(ctx context.Context, path string) (*File, error) {
 	}
 	return &File{path: file, info: info}, nil
 }
+
+// Preview runs the optional single-process backend for info, frame or audio.
+// An empty successful result requests the standard FFmpeg filter path.
+func Preview(ctx context.Context, operation, path string) ([]byte, error) {
+	file, err := localFile(path)
+	if err != nil {
+		return nil, err
+	}
+	limit := 128 * mib
+	if operation == "info" {
+		limit = mib
+	}
+	return capture(ctx, limit, "libs-preview", operation, file)
+}

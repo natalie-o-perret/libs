@@ -32,6 +32,14 @@
                  (map? value) (reduce (fn [out key]
                                         (assoc out key (step (conj path key) (get value key))))
                                       (empty value) (sorted-keys value))
-                 (vector? value) (mapv #(step (conj path %1) %2) (range) value)
+                 (vector? value)
+                 ;; Primitive vectors and map entries are vectors too, but
+                 ;; reduce-kv treats their elements as map entries.
+                 (if (instance? clojure.lang.IKVReduce value)
+                   (persistent!
+                    (reduce-kv (fn [out index item]
+                                 (conj! out (step (conj path index) item)))
+                               (transient []) value))
+                   (mapv #(step (conj path %1) %2) (range) value))
                  :else value)))]
     (step [] value)))

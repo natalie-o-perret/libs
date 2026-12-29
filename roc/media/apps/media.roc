@@ -5,6 +5,7 @@ app [main!] {
 
 import files.Media
 import files.Archive
+import pf.Env
 import pf.OsStr
 import pf.Path
 import pf.Stdout
@@ -13,7 +14,14 @@ main! : List(OsStr) => Try({}, _)
 main! = |args| match args {
 	[command, raw] => {
 		path = Path.from_os_str(raw)
-		match command.to_str_try().ok_or("") {
+		op = command.to_str_try().ok_or("")
+		if (op == "info" or op == "frame" or op == "audio") and Env.var!("LIBS_PREVIEW").ok_or("") == "1" {
+			bytes = Media.preview!(op, path)?
+			if !bytes.is_empty() {
+				return Stdout.write_bytes!(bytes)
+			}
+		}
+		match op {
 			"info" => Stdout.line!(json(Media.open!(path)?.info()))
 			"frame" => Stdout.write_bytes!(Media.open!(path)?.frame!()?)
 			"audio" => Stdout.write_bytes!(Media.open!(path)?.audio!()?)

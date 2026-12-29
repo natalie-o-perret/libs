@@ -202,3 +202,13 @@ pub fn virtual_file_paths_test() {
     fn(path) { gleam_ftp.resolve("/", path) |> should.be_error },
   )
 }
+
+pub fn replacing_a_file_releases_its_previous_quota_test() {
+  let session = server.new(fn(_, _) { False })
+  let block = <<0:size(16_777_216 * 8)>>
+  let assert Ok(full) = server.put(session, "/a", block)
+  server.put(full, "/b", <<42>>) |> should.be_error
+  let assert Ok(replaced) = server.put(full, "/a", <<>>)
+  let assert Ok(saved) = server.put(replaced, "/b", block)
+  server.get(saved, "/a") |> should.equal(Ok(<<>>))
+}

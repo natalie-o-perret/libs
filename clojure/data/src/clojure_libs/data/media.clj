@@ -1,5 +1,6 @@
 (ns clojure-libs.data.media
   "Local media decoding and read-only archive access."
+  (:gen-class)
   (:refer-clojure :exclude [read])
   (:require [clojure.string :as str]
             [clojure-libs.data.internal :as internal]
@@ -136,18 +137,25 @@
 
 (defn- text-bytes ^bytes [^String s] (.getBytes s StandardCharsets/UTF_8))
 
+(defn- preview [op path]
+  (when (and (= "1" (System/getenv "LIBS_PREVIEW")) (#{"frame" "audio" "info"} op))
+    (let [data (capture ["libs-preview" op (local-file path)]
+                        (if (= "info" op) mib (* 128 mib)))]
+      (when (pos? (alength data)) data))))
+
 (defn -main [& [command path index & extra]]
   (try
     (when (or (not path) extra (not= (= "read" command) (some? index)))
       (throw (ex-info "Usage: media (info|frame|audio|entries) PATH | media read PATH INDEX" {})))
     (let [^bytes output
-          (case command
-            "info" (text-bytes (str (json/marshal (info path)) "\n"))
-            "frame" (frame path)
-            "audio" (audio path)
-            "entries" (text-bytes (apply str (for [{:keys [size path]} (entries path)] (str size "\t" path "\n"))))
-            "read" (read path (when (re-matches #"[0-9]+" index) (parse-long index)))
-            (throw (ex-info "Unknown media command" {})))]
+          (or (preview command path)
+              (case command
+                "info" (text-bytes (str (json/marshal (info path)) "\n"))
+                "frame" (frame path)
+                "audio" (audio path)
+                "entries" (text-bytes (apply str (for [{:keys [size path]} (entries path)] (str size "\t" path "\n"))))
+                "read" (read path (when (re-matches #"[0-9]+" index) (parse-long index)))
+                (throw (ex-info "Unknown media command" {}))))]
       (.write System/out output)
       (.flush System/out))
     (catch Exception e

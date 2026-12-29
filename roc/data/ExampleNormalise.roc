@@ -19,7 +19,12 @@ ExampleNormalise :: [].{
 			}
 			Object(Dict.from_list([("type", String(type))]))
 		} else unresolved
-		schema = ExampleSchema.resolve(root, input, depth)?
+		check_value(root, ExampleSchema.resolve(root, input, depth)?, value, depth, budget)
+	}
+
+	## The builder has already resolved the top-level schema.
+	check_value : DataValue, DataValue, DataValue, U64, U64 -> Try(ExampleSchema.Result, [InvalidExample, InvalidSchema, UnsupportedSchema, MissingReference, TooDeep, TooLarge])
+	check_value = |root, schema, value, depth, budget| {
 		if ExampleSchema.get(schema, "format") == String("password") {
 			return ExampleSchema.leaf(String("<redacted>"), budget)
 		}

@@ -92,20 +92,26 @@
         (.write out ^bytes payload)))
     (.flush out)))
 
+(def ^:private protocol-name (b/bytes "BitTorrent protocol"))
+
 (defn handshake-bytes ^bytes [info-hash peer-id]
-  (doseq [data [info-hash peer-id]]
-    (when-not (and (bytes? data) (= 20 (alength ^bytes data))) (b/fail "Handshake hashes and IDs must be 20 bytes")))
-  (let [buffer (ByteBuffer/allocate 68)]
-    (.put buffer (byte 19)) (.put buffer (b/bytes "BitTorrent protocol"))
-    (.put buffer (byte-array 8)) (.put buffer ^bytes info-hash) (.put buffer ^bytes peer-id)
-    (.array buffer)))
+  (when-not (and (bytes? info-hash) (= 20 (alength ^bytes info-hash))
+                 (bytes? peer-id) (= 20 (alength ^bytes peer-id)))
+    (b/fail "Handshake hashes and IDs must be 20 bytes"))
+  ;; The eight reserved bytes between the protocol and hash are zero-filled.
+  (let [data (byte-array 68)]
+    (aset-byte data 0 (byte 19))
+    (System/arraycopy protocol-name 0 data 1 19)
+    (System/arraycopy info-hash 0 data 28 20)
+    (System/arraycopy peer-id 0 data 48 20)
+    data))
 
 (defn read-handshake [^InputStream input ^bytes expected-hash]
   (when-not (= 20 (alength expected-hash)) (b/fail "Info hash must be 20 bytes"))
   (let [data (byte-array 68)]
     (.readFully (DataInputStream. input) data)
     (when-not (and (= 19 (aget data 0))
-                   (Arrays/equals (b/bytes "BitTorrent protocol") (Arrays/copyOfRange data 1 20))
+                   (Arrays/equals ^bytes protocol-name (Arrays/copyOfRange data 1 20))
                    (Arrays/equals expected-hash (Arrays/copyOfRange data 28 48)))
       (b/fail "Invalid peer handshake or info hash mismatch"))
     {:peer-id (Arrays/copyOfRange data 48 68) :reserved (Arrays/copyOfRange data 20 28)}))

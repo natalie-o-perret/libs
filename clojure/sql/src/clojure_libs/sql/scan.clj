@@ -17,11 +17,12 @@
   "Compile bindings against a result set. Return a zero-argument reader of its current row."
   [bindings ^ResultSet rows]
   (let [metadata (.getMetaData rows)
-        columns (into [] (keep (fn [index]
-                                 (when-let [binding (get bindings (.getColumnLabel metadata index))]
-                                   (assoc binding :index index))))
+        ;; Resolve labels, conversions and JDBC indices once per result set.
+        columns (into []
+                      (keep (fn [index]
+                              (when-let [{:keys [key decode]} (get bindings (.getColumnLabel metadata index))]
+                                (let [index (int index)]
+                                  (fn [row]
+                                    (assoc row key (decode (.getObject rows index))))))))
                       (range 1 (inc (.getColumnCount metadata))))]
-    (fn []
-      (reduce (fn [row {:keys [index key decode]}]
-                (assoc row key (decode (.getObject rows (int index)))))
-              {} columns))))
+    (fn [] (reduce (fn [row read-column] (read-column row)) {} columns))))

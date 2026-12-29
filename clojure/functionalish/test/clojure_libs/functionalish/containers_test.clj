@@ -174,3 +174,12 @@
                          (if (odd? n) (v/failure n) (v/success n)))
                        [1 2 3 4])))
     (is (= [1 2 3 4] @calls))))
+
+(deftest traversal-retains-error-order-and-falsey-values
+  (let [inputs (vec (take 512 (cycle [nil false :ok])))]
+    (is (= inputs (r/unwrap (r/traverse r/ok inputs))))
+    (is (= inputs (v/unwrap (v/traverse v/success inputs))))
+    (is (= (vec (mapcat #(vector :bad % :end) inputs))
+           (v/unwrap-errors (v/traverse #(v/failure :bad % :end) inputs)))))
+  (let [first-error (r/err nil)]
+    (is (identical? first-error (r/sequence [(r/ok false) first-error (r/err :other)])))))

@@ -85,7 +85,15 @@ python3 benchmarks/media.py clojure "$work/aot/media"
 bash benchmarks/clojure/startup.sh
 ```
 
-The [startup samples](samples/startup.tsv) compare a fresh JVM loading source
+The current build packs the compiled classes into a JAR and calls the generated
+main class directly with Serial GC and tier 1 compilation. On compatible JDKs
+it also trains a local HotSpot class data sharing archive with no input file.
+Each invocation still starts a fresh JVM. Rebuild when changing JDK or paths.
+To test media with the one-process decoder, install the
+[optional helper](../../docs/media.md#optional-low-latency-cli) and export
+`LIBS_PREVIEW=1`.
+
+The historical [startup samples](samples/startup.tsv) compare a fresh JVM loading source
 to the compiled launcher with HotSpot compilation capped at tier 1. They include
 process creation, the archive helper and output capture. One warm-up pair and
 seven alternating pairs read the same 144 KiB ZIP member and check every byte.

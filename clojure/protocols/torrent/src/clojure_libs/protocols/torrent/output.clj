@@ -10,7 +10,7 @@
            [java.security MessageDigest]
            [java.util Arrays]))
 
-(def nofollow (into-array LinkOption [LinkOption/NOFOLLOW_LINKS]))
+(def ^"[Ljava.nio.file.LinkOption;" nofollow (into-array LinkOption [LinkOption/NOFOLLOW_LINKS]))
 (defn path ^Path [x] (if (instance? Path x) x (Paths/get (str x) (make-array String 0))))
 (defn- attributes ^BasicFileAttributes [^Path p]
   (Files/readAttributes p BasicFileAttributes nofollow))
@@ -32,7 +32,7 @@
                                 (PosixFilePermissions/fromString permissions))])
     (make-array FileAttribute 0)))
 
-(defn- identity! [^Path p expected directory?]
+(defn- identity! ^BasicFileAttributes [^Path p expected directory?]
   (let [attrs (attributes p)]
     (when-not (and (= expected (.fileKey attrs))
                    (if directory? (.isDirectory attrs) (.isRegularFile attrs)))
@@ -74,9 +74,10 @@
        (if-let [entry (first entries)]
          (let [file (locking staging
                       (when-not (= :active @state) (b/fail "Torrent output was cancelled during staging"))
-                      (let [p (reduce (fn [^Path p part] (.resolve p ^String part)) temporary (:path entry))]
+                      (let [^Path p (reduce (fn [^Path p part] (.resolve p ^String part)) temporary (:path entry))]
                         (when multi?
-                          (Files/createDirectories (.getParent p) dir-attrs)
+                          (when-not (= temporary (.getParent p))
+                            (Files/createDirectories (.getParent p) dir-attrs))
                           (safe-parents! (.getParent p))
                           (Files/createFile p file-attrs))
                         {:path p :start offset :end (+ offset (:length entry))

@@ -23,7 +23,11 @@
 (defn clean-text
   "Validate one control-channel field without exposing it in errors."
   [value]
-  (when-not (and (string? value) (not (re-find #"[\x00-\x1f\x7f]" value)))
+  (when-not (and (string? value)
+                 (loop [index 0]
+                   (or (= index (.length ^String value))
+                       (let [c (int (.charAt ^String value index))]
+                         (and (>= c 32) (not= c 127) (recur (inc index)))))))
     (throw (ex-info "FTP field contains control characters or is not text" {})))
   value)
 
@@ -152,13 +156,18 @@
 
 (defn parse-epsv-reply [reply]
   (let [text (passive-text reply 229)
-        [_ body] (re-find #"\(([^()]*)\)" text)
-        delimiter (when (seq body) (subs body 0 1))
-        prefix (when delimiter (str delimiter delimiter delimiter))
-        port (when (and body (str/starts-with? body prefix))
-               (let [tail (subs body 3)]
-                 (if (str/ends-with? tail delimiter) (subs tail 0 (dec (count tail))) tail)))]
-    (when-not (and delimiter (<= 33 (int (first delimiter)) 126)
-                   (re-matches #"[0-9]{1,5}" (or port "")))
+        match (re-matcher #"\(([^()]*)\)" text)
+        ^String body (when (.find match) (.group match 1))]
+    (when-not (and body (<= 4 (.length body) 9)
+                   (<= 33 (int (.charAt body 0)) 126)
+                   (= (.charAt body 0) (.charAt body 1) (.charAt body 2)))
       (throw (ex-info "Malformed EPSV reply" {})))
-    (port! (Long/parseLong port))))
+    ;; Some servers omit the final delimiter. Keep the port ASCII-only.
+    (let [last-index (dec (.length body))
+          end (if (= (.charAt body last-index) (.charAt body 0)) last-index (.length body))]
+      (when-not (<= 4 end 8) (throw (ex-info "Malformed EPSV reply" {})))
+      (loop [index 3 port 0]
+        (if (= index end) (port! port)
+            (let [digit (- (int (.charAt body index)) 48)]
+              (when-not (<= 0 digit 9) (throw (ex-info "Malformed EPSV reply" {})))
+              (recur (inc index) (+ (* 10 port) digit))))))))

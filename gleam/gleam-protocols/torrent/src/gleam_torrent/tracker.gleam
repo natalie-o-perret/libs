@@ -185,7 +185,16 @@ fn compact(data: BitArray, acc: List(Peer)) -> Result(List(Peer), String) {
     <<>> -> Ok(list.reverse(acc))
     <<a, b, c, d, port:16, rest:bits>> if port > 0 ->
       compact(rest, [
-        Peer(list.map([a, b, c, d], int.to_string) |> string.join("."), port),
+        Peer(
+          int.to_string(a)
+            <> "."
+            <> int.to_string(b)
+            <> "."
+            <> int.to_string(c)
+            <> "."
+            <> int.to_string(d),
+          port,
+        ),
         ..acc
       ])
     _ -> Error("invalid compact peer list")

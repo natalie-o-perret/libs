@@ -1,6 +1,8 @@
 -module(gleam_media_ffi).
 -include_lib("kernel/include/file.hrl").
--export([local_file/1, run/3, args/0, write/1, fail/1]).
+-export([local_file/1, run/3, args/0, write/1, fail/1, preview_enabled/0]).
+
+preview_enabled() -> os:getenv("LIBS_PREVIEW") =:= "1".
 
 local_file(Path) ->
     try

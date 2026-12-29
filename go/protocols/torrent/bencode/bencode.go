@@ -13,6 +13,7 @@ package bencode
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +29,15 @@ const maxNestingDepth = 64
 func Decode(r io.Reader) (any, error) {
 	br, ok := r.(*bufio.Reader)
 	if !ok {
-		br = bufio.NewReader(r)
+		// Avoid reserving an entire 4 KiB buffer for a small in-memory value.
+		switch src := r.(type) {
+		case *bytes.Reader:
+			br = bufio.NewReaderSize(r, min(src.Len(), 4096))
+		case *strings.Reader:
+			br = bufio.NewReaderSize(r, min(src.Len(), 4096))
+		default:
+			br = bufio.NewReader(r)
+		}
 	}
 	return decode(br, 0)
 }
@@ -86,12 +95,26 @@ func decodeString(r *bufio.Reader) (string, error) {
 		return "", fmt.Errorf("bencode: read string length: %w", err)
 	}
 	lenStr = lenStr[:len(lenStr)-1] // trim ':'
+	if lenStr != "" && (lenStr[0] == '-' || lenStr[0] == '+') {
+		return "", fmt.Errorf("bencode: signed string length %q", lenStr)
+	}
 	if len(lenStr) > 1 && lenStr[0] == '0' {
 		return "", fmt.Errorf("bencode: string length %q has a leading zero", lenStr)
 	}
 	n, err := strconv.Atoi(lenStr)
 	if err != nil {
 		return "", fmt.Errorf("bencode: invalid string length %q: %w", lenStr, err)
+	}
+	// Use data already in the reader for typical keys and short values.
+	// Never allocate an untrusted declared length before receiving it.
+	if n <= r.Buffered() {
+		raw, err := r.Peek(n)
+		if err != nil {
+			return "", err
+		}
+		value := string(raw)
+		_, err = r.Discard(n)
+		return value, err
 	}
 	var value strings.Builder
 	if _, err = io.CopyN(&value, r, int64(n)); err != nil {

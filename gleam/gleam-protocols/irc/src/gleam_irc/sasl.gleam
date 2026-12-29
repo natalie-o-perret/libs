@@ -53,12 +53,22 @@ pub fn plain(
 ) -> Result(List(String), String) {
   case
     tls
-    && !string.contains(authzid <> username <> password, "\u{0}")
     && username != ""
+    && no_nul(bit_array.from_string(authzid))
+    && no_nul(bit_array.from_string(username))
+    && no_nul(bit_array.from_string(password))
   {
     True ->
       Ok(chunks(base64(<<authzid:utf8, 0, username:utf8, 0, password:utf8>>)))
     False -> Error("PLAIN requires TLS and NUL-free credentials")
+  }
+}
+
+fn no_nul(bytes: BitArray) -> Bool {
+  case bytes {
+    <<0, _:bits>> -> False
+    <<_, rest:bits>> -> no_nul(rest)
+    _ -> True
   }
 }
 
@@ -67,8 +77,17 @@ pub fn external(authzid: String) -> List(String) {
 }
 
 pub fn chunks(encoded: String) -> List(String) {
-  case string.length(encoded) {
+  // A grapheme occupies at least one byte. Short replies never require
+  // a Unicode traversal. Keep the public function's character semantics.
+  case bit_array.byte_size(bit_array.from_string(encoded)) {
     0 -> ["+"]
+    n if n < 400 -> [encoded]
+    _ -> chunks_long(encoded)
+  }
+}
+
+fn chunks_long(encoded: String) -> List(String) {
+  case string.length(encoded) {
     n if n < 400 -> [encoded]
     _ -> [
       string.slice(encoded, 0, 400),

@@ -38,6 +38,12 @@ func run(ctx context.Context, args []string) ([]byte, error) {
 		}
 		return out.Bytes(), nil
 	case "info", "frame", "audio":
+		if os.Getenv("LIBS_PREVIEW") == "1" {
+			data, err := media.Preview(ctx, args[0], args[1])
+			if err != nil || len(data) != 0 {
+				return data, err
+			}
+		}
 		file, err := media.Open(ctx, args[1])
 		if err != nil {
 			return nil, err

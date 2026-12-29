@@ -8,6 +8,7 @@ name: Media
     paths:
       - '.github/workflows/media.yml'
       - 'tools/archive/**'
+      - 'tools/preview/**'
       - 'tools/check_media.py'
       - 'docs/ecosystem/compare_zip.py'
       - 'blood/media/**'
@@ -24,6 +25,7 @@ name: Media
     paths:
       - '.github/workflows/media.yml'
       - 'tools/archive/**'
+      - 'tools/preview/**'
       - 'tools/check_media.py'
       - 'docs/ecosystem/compare_zip.py'
       - 'blood/media/**'
@@ -55,8 +57,9 @@ jobs:
       - name: Install codecs and build the read-only archive helper
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg libarchive-dev libarchive-tools zstd clang lld musl-tools
+          sudo apt-get install -y --no-install-recommends ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libarchive-dev libarchive-tools zstd clang lld musl-tools
           cc -std=c11 -O2 -Wall -Wextra -Werror tools/archive/main.c -larchive -o "$RUNNER_TEMP/libs-archive"
+          bash tools/preview/build.sh "$RUNNER_TEMP/libs-preview"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Check archive limits and path handling
         if: matrix.language == 'go'
@@ -83,6 +86,7 @@ jobs:
           mkdir -p target/media
           blood build media.cli.main -o target/media/media
           python3 ../tools/check_media.py target/media/media
+          LIBS_PREVIEW=1 python3 ../tools/check_media.py target/media/media
           python3 ../docs/ecosystem/compare_zip.py target/media/media
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         if: matrix.language == 'clojure'
@@ -100,6 +104,7 @@ jobs:
           cp=$(clojure -Sdeps '{:mvn/repos {"central" {:url "https://repo.maven.apache.org/maven2/"}}}' -Spath)
           set -- java -XX:TieredStopAtLevel=1 -cp "$cp" clojure.main -m clojure-libs.data.media
           python3 ../../tools/check_media.py "$@"
+          LIBS_PREVIEW=1 python3 ../../tools/check_media.py "$@"
           python3 ../../docs/ecosystem/compare_zip.py "$@"
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
         if: matrix.language == 'gleam'
@@ -114,6 +119,7 @@ jobs:
           gleam build
           set -- erl +S 2:2 -noshell -pa build/dev/erlang/*/ebin -s gleam_media_cli main -s erlang halt -extra
           python3 ../../tools/check_media.py "$@"
+          LIBS_PREVIEW=1 python3 ../../tools/check_media.py "$@"
           python3 ../../docs/ecosystem/compare_zip.py "$@"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         if: matrix.language == 'go'
@@ -128,6 +134,7 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/go-media" ./media/cmd/media
           python3 ../../tools/check_media.py "$RUNNER_TEMP/go-media"
+          LIBS_PREVIEW=1 python3 ../../tools/check_media.py "$RUNNER_TEMP/go-media"
           python3 ../../docs/ecosystem/compare_zip.py "$RUNNER_TEMP/go-media"
       - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55
         if: matrix.language == 'roc'
@@ -140,4 +147,5 @@ jobs:
         run: |
           roc build media/apps/media.roc --output=roc-media
           python3 ../tools/check_media.py ./roc-media
+          LIBS_PREVIEW=1 python3 ../tools/check_media.py ./roc-media
           python3 ../docs/ecosystem/compare_zip.py ./roc-media

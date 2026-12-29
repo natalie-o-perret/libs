@@ -17,7 +17,9 @@ type ReplyScanner struct {
 
 // NewReplyScanner wraps r in a buffered reader.
 func NewReplyScanner(r io.Reader) *ReplyScanner {
-	return &ReplyScanner{r: bufio.NewReader(r)}
+	// FTP control messages are usually a single short line. ReadString
+	// still assembles a long reply across as many fills as needed.
+	return &ReplyScanner{r: bufio.NewReaderSize(r, 512)}
 }
 
 // Read returns the next complete reply.

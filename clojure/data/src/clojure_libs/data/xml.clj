@@ -4,13 +4,13 @@
             [clojure-libs.data.internal :as internal])
   (:import [java.io StringReader]
            [javax.xml XMLConstants]
-           [javax.xml.parsers DocumentBuilderFactory]
+           [javax.xml.parsers DocumentBuilder DocumentBuilderFactory]
            [org.w3c.dom Document Node]
            [org.xml.sax ErrorHandler InputSource]))
 
 (def eof internal/eof)
 
-(defn- parser []
+(defn- new-parser []
   (let [factory (doto (DocumentBuilderFactory/newInstance)
                   (.setNamespaceAware true) (.setXIncludeAware false) (.setExpandEntityReferences false)
                   (.setFeature XMLConstants/FEATURE_SECURE_PROCESSING true)
@@ -27,6 +27,14 @@
                           (warning [_ _])
                           (error [_ error] (throw error))
                           (fatalError [_ error] (throw error)))))))
+
+;; Reuse the configured parser only on its owning thread. The handler is
+;; stateless and none of these methods changes the parser configuration.
+(def ^:private ^ThreadLocal parsers
+  (ThreadLocal/withInitial (reify java.util.function.Supplier
+                             (get [_] (new-parser)))))
+
+(defn- parser ^DocumentBuilder [] (.get parsers))
 
 (defn- children [^Node node]
   (let [nodes (.getChildNodes node)]
@@ -54,7 +62,10 @@
   Elements are {:tag string :attrs map :content vector}. Text order is retained."
   [input]
   (let [text (internal/text input)
-        ^Document doc (.parse (parser) (InputSource. (StringReader. text)))]
+        ^Document doc (try (.parse (parser) (InputSource. (StringReader. text)))
+                           (catch Exception e
+                             (.remove parsers)
+                             (throw e)))]
     {:type :document
      :declaration? (str/starts-with? text "<?xml")
      :content (mapv from-node (children doc))}))

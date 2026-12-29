@@ -1,7 +1,6 @@
 import gleam/dict.{type Dict}
 import gleam/list
 import gleam/result
-import gleam/string
 
 /// Immutable decoded data. Number stores the original JSON-compatible token.
 /// DateTime stores a TOML date, time or datetime literal without losing its kind.
@@ -27,9 +26,9 @@ pub fn object(entries: List(#(String, Value))) -> Value {
   Object(dict.from_list(entries))
 }
 
-pub fn entries(fields: Dict(String, Value)) -> List(#(String, Value)) {
-  fields |> dict.to_list |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
-}
+/// OTP's key sort uses the same binary ordering as string.compare.
+@external(erlang, "gleam_data_ffi", "ordered_entries")
+pub fn entries(fields: Dict(String, Value)) -> List(#(String, Value))
 
 /// Pre-order traversal. Errors stop traversal and are returned unchanged.
 pub fn walk(

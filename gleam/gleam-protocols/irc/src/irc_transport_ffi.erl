@@ -1,5 +1,5 @@
 -module(irc_transport_ffi).
--export([connect/3, connect_tls/3, send/2, receive_line/1, close/1, listen/1,
+-export([trim/1, strip_line_end/1, connect/3, connect_tls/3, send/2, receive_line/1, close/1, listen/1,
          listen_on/2, accept/1, accept_client/1, acceptors/2, setopts/2,
          handoff/2, close_listener/1, connect_data/2, listen_data/0, read_data/2]).
 
@@ -131,3 +131,35 @@ listen_data() ->
     end.
 read_data({tcp,S}, Length) when Length > 0, Length =< 16384 -> normal(gen_tcp:recv(S,Length,5000));
 read_data(_, _) -> {error, <<"invalid DCC read length">>}.
+
+strip_line_end(<<>>) -> <<>>;
+strip_line_end(Line) ->
+    case binary:last(Line) of
+        10 ->
+            N = byte_size(Line) - 1,
+            case N > 0 andalso binary:at(Line, N - 1) =:= 13 of
+                true -> binary:part(Line, 0, N - 1);
+                false -> binary:part(Line, 0, N)
+            end;
+        _ -> Line
+    end.
+
+%% Avoid a pair of full grapheme traversals for plain ASCII fields.
+%% Delegate whitespace and grapheme handling for any other text to OTP.
+trim(Input) ->
+    case simple_ascii(Input) of
+        true -> trim_plain(Input);
+        false -> string:trim(Input)
+    end.
+simple_ascii(<<C, Tail/binary>>) when C >= 32, C < 127 -> simple_ascii(Tail);
+simple_ascii(<<>>) -> true;
+simple_ascii(_) -> false.
+
+trim_plain(<<32, Rest/binary>>) -> trim_plain(Rest);
+trim_plain(Other) -> trim_tail(Other, byte_size(Other)).
+trim_tail(Text, 0) -> Text;
+trim_tail(Text, N) ->
+    case binary:at(Text, N - 1) of
+        32 -> trim_tail(Text, N - 1);
+        _ -> binary:part(Text, 0, N)
+    end.

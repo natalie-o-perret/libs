@@ -9,7 +9,7 @@
 
 (def eof internal/eof)
 
-(def ^:private factory
+(def ^:private ^JsonFactory factory
   (doto (JsonFactory.)
     (.setStreamReadConstraints
      (-> (StreamReadConstraints/builder)
@@ -29,10 +29,10 @@
           (.nextToken parser)
           (recur (assoc out key (read-node parser raw?))))))
     "START_ARRAY"
-    (loop [out []]
+    (loop [out (transient [])]
       (if (= JsonToken/END_ARRAY (.nextToken parser))
-        out
-        (recur (conj out (read-node parser raw?)))))
+        (persistent! out)
+        (recur (conj! out (read-node parser raw?)))))
     "VALUE_STRING" (.getText parser)
     "VALUE_TRUE" true
     "VALUE_FALSE" false

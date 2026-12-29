@@ -6,6 +6,8 @@
 
 (defn- nano-time [] (System/nanoTime))
 
+(deftype Deadline [^long started timeout-nanos cause])
+
 (defn cancellation-token
   "Create a token, optionally with an Instant deadline or a Duration timeout from now."
   ([] (atom nil))
@@ -18,19 +20,18 @@
                                            "taskseq: deadline must be an Instant or Duration")))
          ;; Duration.toNanos overflows for distant deadlines.
          timeout-nanos (max 0 (+' (*' (.getSeconds timeout) 1000000000) (.getNano timeout)))]
-     (atom nil :meta {::started started
-                      ::timeout-nanos timeout-nanos
-                      ::deadline-cause (TimeoutException. "taskseq: deadline exceeded")}))))
+     (atom nil :meta {::deadline (Deadline. started timeout-nanos
+                                            (TimeoutException. "taskseq: deadline exceeded"))}))))
 
 (defn cancellation-cause
   "Observe cancellation or expiry. The first recorded cause is retained by identity."
   [token]
   (when token
     (or @token
-        (let [{::keys [started timeout-nanos deadline-cause]} (meta token)]
-          (when (and deadline-cause
-                     (>= (unchecked-subtract (long (nano-time)) (long started)) timeout-nanos))
-            (compare-and-set! token nil deadline-cause)
+        (when-let [^Deadline deadline (::deadline (meta token))]
+          (when (>= (unchecked-subtract (long (nano-time)) (.-started deadline))
+                    (.-timeout-nanos deadline))
+            (compare-and-set! token nil (.-cause deadline))
             @token)))))
 
 (defn cancel!
@@ -70,11 +71,11 @@
                   (let [error
                         (source token
                                 (fn [value]
-                                  (if (or @stopped? (cancellation-cause token))
+                                  (if (or @stopped? (and token (cancellation-cause token)))
                                     false
                                     (try
                                       (let [continue? (and (yield! value)
-                                                           (not (cancellation-cause token)))]
+                                                           (or (nil? token) (not (cancellation-cause token))))]
                                         (when-not continue? (vreset! stopped? true))
                                         (boolean continue?))
                                       (catch InterruptedException e
@@ -93,7 +94,8 @@
                     (.interrupt (Thread/currentThread))
                     e)
                   (catch Exception e e))]
-            (join-errors token @operation-error upstream-error))))
+            (when (or token @operation-error upstream-error)
+              (join-errors token @operation-error upstream-error)))))
 
 (defn from-seq
   "Lift a seqable value. No workers start. Chunked inputs retain their own read-ahead."
@@ -101,9 +103,9 @@
   (fn [token yield!]
     (if-let [cause (cancellation-cause token)] cause
             (loop [xs (seq items)]
-              (cond (cancellation-cause token) (cancellation-cause token)
+              (cond (and token (cancellation-cause token)) (cancellation-cause token)
                     (nil? xs) nil
-                    (and (yield! (first xs)) (not (cancellation-cause token)))
+                    (and (yield! (first xs)) (or (nil? token) (not (cancellation-cause token))))
                     (recur (next xs))
                     :else (cancellation-cause token))))))
 
@@ -114,14 +116,14 @@
     (run-source source token
                 (fn [value]
                   (let [mapped (f token value)]
-                    (and (not (cancellation-cause token)) (yield! mapped)))))))
+                    (and (or (nil? token) (not (cancellation-cause token))) (yield! mapped)))))))
 
 (defn filter-async [source pred]
   (fn [token yield!]
     (run-source source token
                 (fn [value]
                   (let [keep? (pred token value)]
-                    (and (not (cancellation-cause token))
+                    (and (or (nil? token) (not (cancellation-cause token)))
                          (or (not keep?) (yield! value))))))))
 
 (defn take [source n]
@@ -144,6 +146,6 @@
   "Return {:values [...], :error Throwable-or-nil}, preserving values before failure."
   ([source] (to-vector source nil))
   ([source token]
-   (let [values (volatile! [])
-         error (for-each source token (fn [_ value] (vswap! values conj value)))]
-     {:values @values :error error})))
+   (let [values (volatile! (transient []))
+         error (for-each source token (fn [_ value] (vswap! values conj! value)))]
+     {:values (persistent! @values) :error error})))

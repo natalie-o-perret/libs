@@ -9,8 +9,7 @@ new(Root) when is_binary(Root) ->
         true = binary:match(Root, <<0>>) =:= nomatch,
         Abs = filename:absname(Root),
         false = lists:any(fun(P) -> P =:= <<".">> orelse P =:= <<"..">> end, filename:split(Abs)),
-        check_components(filename:split(Abs), <<>>, false),
-        {ok, #file_info{type = directory}} = file:read_link_info(Abs),
+        {_, #file_info{type = directory}} = check_components(filename:split(Abs), <<>>, false),
         {ok, #{root => Abs, handles => #{}, next => 1}}
     catch _:_ -> {error, <<"root must be an existing absolute symlink-free directory">>} end.
 
@@ -48,23 +47,28 @@ must({ok, Value}) -> Value;
 must({error, Why}) -> throw({fs, Why}).
 
 path(S, Path, MissingLeaf) ->
+    {Virtual, Full, _} = checked_path(S, Path, MissingLeaf),
+    {Virtual, Full}.
+
+%% Reuse the leaf metadata obtained while rejecting links and special files.
+checked_path(S, Path, MissingLeaf) ->
     Virtual = case gleam_sftp@server:resolve(Path) of
         {ok, P} -> P;
         _ -> throw({fs, eacces})
     end,
     Root = maps:get(root, S),
     Parts = [P || P <- binary:split(Virtual, <<"/">>, [global]), P =/= <<>>],
-    check_components(filename:split(Root) ++ Parts, <<>>, MissingLeaf),
-    {Virtual, filename:join([Root | Parts])}.
+    {Full, Info} = check_components(filename:split(Root) ++ Parts, <<>>, MissingLeaf),
+    {Virtual, Full, Info}.
 
-check_components([], _, _) -> ok;
 check_components([Part | Rest], Acc, Missing) ->
     Full = case Acc of <<>> -> Part; _ -> filename:join(Acc, Part) end,
-    case file:read_link_info(Full) of
+    case file:read_link_info(Full, [raw, {time, posix}]) of
+        {ok, #file_info{type = directory} = Info} when Rest =:= [] -> {Full, Info};
         {ok, #file_info{type = symlink}} -> throw({fs, eacces});
         {ok, #file_info{type = directory}} -> check_components(Rest, Full, Missing);
-        {ok, #file_info{type = regular, links = 1}} when Rest =:= [] -> ok;
-        {error, enoent} when Rest =:= [], Missing -> ok;
+        {ok, #file_info{type = regular, links = 1} = Info} when Rest =:= [] -> {Full, Info};
+        {error, enoent} when Rest =:= [], Missing -> {Full, missing};
         {error, Why} -> throw({fs, Why});
         _ -> throw({fs, eacces})
     end.
@@ -136,12 +140,11 @@ dispatch(S, {open, P, Flags, Attrs}) ->
     true = (not Trunc orelse Write) andalso (not Append orelse Write)
            andalso (not Excl orelse Create),
     validate_attrs(Attrs),
-    {_, Full} = path(S, P, Create),
-    Exists = case file:read_link_info(Full) of
-        {ok, #file_info{type = regular}} -> true;
-        {ok, _} -> throw({fs, eisdir});
-        {error, enoent} -> false;
-        {error, Why} -> throw({fs, Why})
+    {_, Full, Leaf} = checked_path(S, P, Create),
+    Exists = case Leaf of
+        #file_info{type = regular} -> true;
+        missing -> false;
+        _ -> throw({fs, eisdir})
     end,
     case {Exists, Create, Excl} of
         {true, _, true} -> throw({fs, eexist});
@@ -229,8 +232,7 @@ dispatch(S, {read_dir, Id}) ->
             {Batch, Rest} = lists:split(min(64, length(Pending)), Pending),
             Entries = lists:map(fun(Name) ->
                 NameBin = unicode:characters_to_binary(Name),
-                {_, Child} = path(S, relative(S, filename:join(Full, NameBin)), false),
-                Info = info(Child),
+                {_, _, Info} = checked_path(S, relative(S, filename:join(Full, NameBin)), false),
                 {name, NameBin, longname(NameBin, Info), attributes(Info)}
             end, Batch),
             H = maps:put(Id, {directory, Full, Rest}, maps:get(handles, S)),
@@ -269,8 +271,8 @@ dispatch(S, {realpath, P}) ->
 dispatch(S, _) -> {S, status(enotsup)}.
 
 stat_path(S, P) ->
-    {_, Full} = path(S, P, false),
-    {S, {attrs, attributes(info(Full))}}.
+    {_, _, Leaf} = checked_path(S, P, false),
+    {S, {attrs, attributes(Leaf)}}.
 
 relative(#{root := <<"/">>}, Full) -> Full;
 relative(#{root := Root}, Full) ->

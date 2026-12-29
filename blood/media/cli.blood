@@ -16,9 +16,16 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+priv fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env }
     fails { media.Error, std.sys.IoError, std.Malformed, std.Overflow } {
     let path = args[1]
+    if (std.sys.Env.var("LIBS_PREVIEW") ?? "") == "1" && args[0] != "entries" && args[0] != "read" {
+        let bytes = media.preview(args[0], path)?
+        if !bytes.is_empty() {
+            std.sys.Stdio.write_out(bytes)?
+            return
+        }
+    }
     if args[0] == "info" {
         let meta = media.info(path)?
         std.sys.Stdio.write_out(std.bytes.of_str("${std.json.encode(meta)}\n"))?

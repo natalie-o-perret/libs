@@ -16,11 +16,11 @@ ExampleBuild :: [].{
 			Object(found) => found
 			_ => return Err(InvalidSchema)
 		}
-		candidates = [fields.get("example"), first(fields.get("examples")), fields.get("const"), fields.get("default"), first(fields.get("enum"))]
-		var $remaining = candidates
-		while !$remaining.is_empty() {
-			match $remaining.first().ok_or(Err(KeyNotFound)) {
-				Ok(candidate) => match ExampleNormalise.run(root, schema, candidate, depth, budget) {
+		# Look up lower-priority examples only if earlier candidates failed.
+		for key in ["example", "examples", "const", "default", "enum"] {
+			field = fields.get(key)
+			match (if (key == "examples" or key == "enum") first(field) else field) {
+				Ok(candidate) => match ExampleNormalise.check_value(root, schema, candidate, depth, budget) {
 					Ok(value) => return Ok(value)
 					Err(InvalidExample) => {}
 					Err(TooLarge) => return Err(TooLarge)
@@ -31,7 +31,6 @@ ExampleBuild :: [].{
 				}
 				Err(_) => {}
 			}
-			$remaining = $remaining.drop_first(1)
 		}
 		match ExampleSchema.kind(schema) {
 			"boolean" => ExampleSchema.leaf(Boolean(True), budget)

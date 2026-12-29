@@ -60,3 +60,11 @@
       (let [data (byte-array n)]
         (.nextBytes random data)
         (is (Arrays/equals data (b/decode (b/encode data))))))))
+
+(deftest byte-string-lengths-are-strict-with-and-without-spans
+  (doseq [decode [b/decode #(-> % b/decode-document :value)]]
+    (doseq [encoded ["00:" "000:abc" "01:a" "1a:x" "99999999999999999999999:" "1:" "4:abc"]]
+      (is (thrown? clojure.lang.ExceptionInfo (decode encoded))))
+    (doseq [n [0 1 9 10 99 100 999 1000 65536]]
+      (let [data (byte-array n)]
+        (is (Arrays/equals data ^bytes (decode (b/encode data))))))))

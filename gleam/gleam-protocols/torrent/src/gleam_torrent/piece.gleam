@@ -1,7 +1,6 @@
 import gleam/bit_array
 import gleam/dict.{type Dict}
 import gleam/int
-import gleam/list
 
 pub opaque type State {
   State(
@@ -72,16 +71,27 @@ pub fn data(state: State) -> Result(BitArray, String) {
   case complete(state) {
     False -> Error("piece is incomplete")
     True -> {
-      let bytes =
-        state.blocks
-        |> dict.to_list
-        |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
-        |> list.map(fn(pair) { pair.1 })
-        |> bit_array.concat
+      // complete + aligned offsets guarantee that each slot exists.
+      let bytes = collect_blocks(state.blocks, state.length, 0, <<>>)
       case sha1(bytes) == state.hash {
         True -> Ok(bytes)
         False -> Error("piece hash mismatch")
       }
+    }
+  }
+}
+
+fn collect_blocks(
+  blocks: Dict(Int, BitArray),
+  length: Int,
+  offset: Int,
+  out: BitArray,
+) -> BitArray {
+  case offset >= length {
+    True -> out
+    False -> {
+      let assert Ok(block) = dict.get(blocks, offset)
+      collect_blocks(blocks, length, offset + 16_384, <<out:bits, block:bits>>)
     }
   }
 }

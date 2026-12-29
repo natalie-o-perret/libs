@@ -14,6 +14,13 @@ import (
 // Recursive maps and slices return an error before any output is written.
 func Render(w io.Writer, value any) error {
 	value = normalizeRoot(value)
+	// Flat rows cannot be cyclic. The shape check only inspects two
+	// levels and avoids allocating every path for the generic walk.
+	if items, ok := value.([]any); ok && len(items) > 0 {
+		if rows, ok := recordCollection(items); ok && rowsAreFlat(rows) {
+			return renderRows(w, "", rows)
+		}
+	}
 	if err := data.Walk(value, func(data.Path, any) error { return nil }); err != nil {
 		if errors.Is(err, data.ErrRecursive) {
 			return fmt.Errorf("pretty: recursive data structures are not supported: %w", err)

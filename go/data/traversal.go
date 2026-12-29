@@ -40,8 +40,10 @@ func identify(value any) (containerID, bool) {
 	}
 }
 
-func sortedKeys(value map[string]any) []string {
-	keys := make([]string, 0, len(value))
+func appendSortedKeys(keys []string, value map[string]any) []string {
+	if cap(keys) < len(value) {
+		keys = make([]string, 0, len(value))
+	}
 	for key := range value {
 		keys = append(keys, key)
 	}
@@ -51,4 +53,32 @@ func sortedKeys(value map[string]any) []string {
 
 func childPath(path Path, element any) Path {
 	return append(path[:len(path):len(path)], element)
+}
+
+// Most documents are shallow enough to keep their ancestors in a short
+// stack. Only a deep branch needs a map to bound the cost of cycle checks.
+// Each sibling overwrites the slot at its own depth.
+type ancestors struct {
+	first [8]containerID
+	deep  map[containerID]bool
+}
+
+func (a *ancestors) enter(id containerID, depth int) bool {
+	for _, other := range a.first[:min(depth, len(a.first))] {
+		if other == id {
+			return false
+		}
+	}
+	if depth < len(a.first) {
+		a.first[depth] = id
+		return true
+	}
+	if a.deep[id] {
+		return false
+	}
+	if a.deep == nil {
+		a.deep = make(map[containerID]bool)
+	}
+	a.deep[id] = true
+	return true
 }

@@ -31,10 +31,12 @@
 (defn- error-response [status code message]
   (json-response status {:code code :message message}))
 
+(def ^:private supported-methods #{:get :post :put :patch :delete :head :options :trace})
+
 (defn- method-key [method]
   (when-not (or (string? method) (keyword? method))
     (throw (IllegalArgumentException. "HTTP method must be a string or keyword")))
-  (keyword (str/lower-case (name method))))
+  (if (contains? supported-methods method) method (keyword (str/lower-case (name method)))))
 
 (defn- location [parameter] (some-> (:in parameter) name str/lower-case))
 (defn- body-method? [route] (contains? #{:post :put :patch} (method-key (:method route))))
@@ -66,29 +68,37 @@
       (assoc :requestBody {:required (get-in route [:request-body :required] true)
                            :content {"application/json" {:schema (get-in route [:request-body :schema] {})}}}))))
 
-(defn- path-template [path]
+(defn- path-template [path runtime?]
   (when-not (and (string? path) (str/starts-with? path "/")
                  (not (re-find #"[?#]" path)))
     (throw (IllegalArgumentException. "Route paths must start with / and contain no query or fragment")))
   (let [parts (str/split path #"/" -1)
-        variables (keep #(second (re-matches #"\{([^{}\/]+)\}" %)) parts)]
-    (when (or (not= (count variables) (count (set variables)))
-              (some #(and (re-find #"[{}]" %) (not (re-matches #"\{([^{}\/]+)\}" %))) parts))
+        static? (not (or (str/includes? path "{") (str/includes? path "}")))
+        variable #"\{([^{}\/]+)\}"
+        variables (if static? [] (into [] (keep #(second (re-matches variable %))) parts))]
+    (when (and (not static?)
+               (or (not= (count variables) (count (set variables)))
+                   (some #(and (re-find #"[{}]" %) (not (re-matches variable %))) parts)))
       (throw (IllegalArgumentException. "Path variables must be unique whole segments")))
-    {:variables (vec variables)
-     :precedence (mapv #(if (str/starts-with? % "{") 1 0) parts)
-     :pattern (re-pattern (str "^" (str/join "/" (map #(if (str/starts-with? % "{")
-                                                         "([^/]+)" (Pattern/quote %)) parts)) "$"))}))
+    ;; Generating a document needs a canonical pattern for duplicate detection,
+    ;; but only a live router needs a compiled regular expression.
+    (let [pattern (if static?
+                    (Pattern/quote path)
+                    (str/join "/" (map #(if (str/starts-with? % "{")
+                                          "([^/]+)" (Pattern/quote %)) parts)))]
+      {:variables variables
+       :precedence (mapv #(if (str/starts-with? % "{") 1 0) parts)
+       :pattern (if runtime? (re-pattern pattern) pattern)})))
 
 (defn- prepare-routes [routes runtime?]
   (let [prepared
         (mapv
          (fn [route]
            (let [method (method-key (:method route))
-                 template (path-template (:path route))
+                 template (path-template (:path route) runtime?)
                  parameters (:parameters route)
                  path-parameters (filter #(= "path" (location %)) parameters)]
-             (when-not (contains? #{:get :post :put :patch :delete :head :options :trace} method)
+             (when-not (contains? supported-methods method)
                (throw (IllegalArgumentException. "Unsupported HTTP method")))
              (when (and (contains? #{:get :head} method) (= (:path route) "/openapi.json"))
                (throw (IllegalArgumentException. "GET and HEAD /openapi.json are reserved")))
@@ -131,7 +141,7 @@
 
 (defn- decode-url [text path?]
   (try
-    (URLDecoder/decode ^String (if path? (str/replace text "+" "%2B") text)
+    (URLDecoder/decode ^String (if (and path? (str/includes? text "+")) (str/replace text "+" "%2B") text)
                        StandardCharsets/UTF_8)
     (catch IllegalArgumentException _ (invalid! "Invalid URL encoding"))))
 
@@ -181,7 +191,7 @@
                 (catch Exception _ (invalid! "Invalid JSON body")))))))
 
 (defn- decode-input [request route path-values]
-  (let [query (query-values (:query-string request))
+  (let [query (when-let [s (:query-string request)] (query-values s))
         body (decode-body request route)
         input
         (reduce
@@ -209,13 +219,17 @@
   (when-let [match (re-matches (:pattern route) uri)]
     (zipmap (:variables route) (if (string? match) [] (rest match)))))
 
+(defn- first-match [routes uri]
+  (some (fn [route] (when-let [values (matches route uri)] [route values])) routes))
+
 (defn router
   "Compile a Ring handler. Handlers receive [request decoded-input] and return JSON data.
   :validate returns nil when valid, otherwise a public error message or Throwable.
   Schema constraints are documentation only. Security metadata does not authenticate."
   [{:keys [routes] :as definition}]
   (let [spec (openapi definition)
-        prepared (prepare-routes routes true)]
+        prepared (prepare-routes routes true)
+        by-method (group-by :method prepared)]
     (fn [request]
       (let [method (method-key (:request-method request))
             head? (= method :head)
@@ -223,10 +237,9 @@
             (try
               (if (and (= "/openapi.json" (:uri request)) (contains? #{:get :head} method))
                 {:status 200 :headers {"Content-Type" "application/json; charset=utf-8"} :body spec}
-                (let [matching (keep (fn [route]
-                                       (when-let [values (matches route (:uri request))] [route values])) prepared)
-                      [route values] (or (first (filter #(= method (:method (first %))) matching))
-                                         (when head? (first (filter #(= :get (:method (first %))) matching))))]
+                (let [uri (:uri request)
+                      [route values] (or (first-match (get by-method method) uri)
+                                         (when head? (first-match (:get by-method) uri)))]
                   (if route
                     (let [input (decode-input request route values)
                           output ((:handler route) request input)
@@ -236,14 +249,14 @@
                         (if (nil? output)
                           (error-response 500 "internal_error" "internal server error")
                           (json-response status output))))
-                    (if (or (seq matching) (= "/openapi.json" (:uri request)))
-                      (let [methods (cond-> (set (map #(get-in % [0 :method]) matching))
-                                      (= "/openapi.json" (:uri request)) (conj :get)
-                                      (or (= "/openapi.json" (:uri request))
-                                          (some #(= :get (get-in % [0 :method])) matching)) (conj :head))]
-                        (assoc-in (error-response 405 "method_not_allowed" "method not allowed")
-                                  [:headers "Allow"] (str/join ", " (sort (map #(str/upper-case (name %)) methods)))))
-                      (error-response 404 "not_found" "resource not found")))))
+                    ;; Scan other methods only to distinguish 405 from 404.
+                    (let [allowed (into (if (= "/openapi.json" uri) #{:get} #{})
+                                        (keep #(when (matches % uri) (:method %))) prepared)]
+                      (if (seq allowed)
+                        (let [methods (cond-> allowed (:get allowed) (conj :head))]
+                          (assoc-in (error-response 405 "method_not_allowed" "method not allowed")
+                                    [:headers "Allow"] (str/join ", " (sort (map #(str/upper-case (name %)) methods)))))
+                        (error-response 404 "not_found" "resource not found"))))))
               (catch Exception error
                 (if (::http-error (ex-data error))
                   (error-response (:status (ex-data error)) (:code (ex-data error)) (.getMessage error))

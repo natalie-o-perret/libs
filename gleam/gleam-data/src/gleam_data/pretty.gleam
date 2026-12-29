@@ -86,7 +86,13 @@ pub fn table(rows: List(Value)) -> Result(String, String) {
         Object(fields) ->
           case
             dict.values(fields)
-            |> list.any(fn(v) { !list.is_empty(gleam_data.children(v)) })
+            |> list.any(fn(v) {
+              case v {
+                Object(o) -> dict.size(o) > 0
+                Array(a) -> !list.is_empty(a)
+                _ -> False
+              }
+            })
           {
             True -> Error("table rows cannot contain nested collections")
             False -> Ok(fields)
@@ -114,44 +120,21 @@ pub fn table(rows: List(Value)) -> Result(String, String) {
           })
         }),
       )
-      let widths =
-        list.index_map(headers, fn(header, i) {
-          list.fold(body, string.length(header), fn(width, row) {
-            let text = list.drop(row, i) |> list.first |> result.unwrap("")
-            int.max(width, string.length(text))
-          })
-        })
-      let separator =
-        list.map(widths, fn(w) { string.repeat("-", w) }) |> string.join("-+-")
-      Ok(
-        line(headers, widths)
-        <> "\n"
-        <> separator
-        <> "\n"
-        <> string.concat(list.map(body, fn(row) { line(row, widths) <> "\n" })),
-      )
+      Ok(render_table(headers, body))
     }
   }
 }
 
-fn line(cells: List(String), widths: List(Int)) -> String {
-  list.zip(cells, widths)
-  |> list.map(fn(pair) {
-    pair.0 <> string.repeat(" ", pair.1 - string.length(pair.0))
-  })
-  |> string.join(" | ")
-  |> string.trim_end
-}
+@external(erlang, "gleam_data_ffi", "table")
+fn render_table(headers: List(String), body: List(List(String))) -> String
+
+@external(erlang, "gleam_data_ffi", "escape_cell")
+fn escape_cell(text: String) -> String
 
 fn cell(value: Value) -> Result(String, String) {
   let text = case value {
     Text(s) -> Ok(s)
     _ -> json.encode(value)
   }
-  result.map(text, fn(s) {
-    s
-    |> string.replace("\n", "\\n")
-    |> string.replace("\r", "\\r")
-    |> string.replace("\t", "\\t")
-  })
+  result.map(text, escape_cell)
 }

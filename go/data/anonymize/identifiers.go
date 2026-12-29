@@ -11,6 +11,7 @@ import (
 
 type identifierAnonymizer struct {
 	random       io.Reader
+	text         map[string]string
 	replacements map[string]string
 }
 
@@ -25,7 +26,34 @@ func identifiers(value any, random io.Reader) (any, error) {
 		return nil, fmt.Errorf("anonymize: random source is nil")
 	}
 	a := &identifierAnonymizer{random: random, replacements: map[string]string{}}
+	// A flat array of strings has no field names or containers to track.
+	// Check the whole shape before reading any randomness.
+	if items, ok := value.([]any); ok && items != nil && allStrings(items) {
+		out := make([]any, len(items))
+		for i, item := range items {
+			text := item.(string)
+			if previous, ok := a.text[text]; ok {
+				out[i] = previous
+				continue
+			}
+			replacement, err := a.string(text, false)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = replacement
+		}
+		return out, nil
+	}
 	return data.Transform(value, a.transform)
+}
+
+func allStrings(items []any) bool {
+	for _, item := range items {
+		if _, ok := item.(string); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *identifierAnonymizer) transform(path data.Path, value any) (any, error) {

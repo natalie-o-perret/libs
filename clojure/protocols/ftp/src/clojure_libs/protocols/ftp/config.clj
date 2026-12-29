@@ -27,7 +27,8 @@
 (defn parse
   "Parse a TOML string or Reader into server/start! options. Does not close the Reader."
   [input]
-  (let [parsed (Toml/parse ^Reader (if (string? input) (StringReader. input) input))]
+  (let [^Reader reader (if (string? input) (StringReader. input) input)
+        parsed (Toml/parse reader)]
     (when (.hasErrors parsed)
       (throw (ex-info "Invalid FTP TOML configuration" {:errors (mapv str (.errors parsed))})))
     (let [{:keys [server root users tls] :as config} (table parsed)

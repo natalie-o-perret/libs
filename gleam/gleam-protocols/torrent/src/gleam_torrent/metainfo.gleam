@@ -26,7 +26,7 @@ pub type MetaInfo {
 }
 
 pub fn decode(data: BitArray) -> Result(MetaInfo, String) {
-  use root <- result.try(bencode.decode(data))
+  use #(root, encoded) <- result.try(bencode.decode_with_field(data, "info"))
   use info <- result.try(bencode.get(root, "info"))
   use name <- result.try(field_text(info, "name"))
   use _ <- result.try(safe_component(name))
@@ -51,7 +51,6 @@ pub fn decode(data: BitArray) -> Result(MetaInfo, String) {
       }
     False -> Error("invalid piece length")
   })
-  use encoded <- result.try(bencode.encode(info))
   let announce = field_text(root, "announce") |> result.unwrap("")
   let announce_list = case bencode.get(root, "announce-list") {
     Ok(Items(tiers)) ->
@@ -63,11 +62,14 @@ pub fn decode(data: BitArray) -> Result(MetaInfo, String) {
       })
     _ -> []
   }
-  let trackers =
-    [announce, ..list.flatten(announce_list)]
-    |> list.map(string.trim)
-    |> list.filter(fn(s) { s != "" })
-    |> list.unique
+  let trackers = case announce, announce_list {
+    "", [] -> []
+    _, _ ->
+      [announce, ..list.flatten(announce_list)]
+      |> list.map(string.trim)
+      |> list.filter(fn(s) { s != "" })
+      |> list.unique
+  }
   Ok(MetaInfo(
     name,
     piece.sha1(encoded),

@@ -39,6 +39,11 @@ pub fn new() -> Server {
 
 pub fn get(server: Server, path: String) -> Result(BitArray, String) {
   use path <- result.try(resolve(path))
+  get_resolved(server, path)
+}
+
+// A FileHandle already stores the canonical path checked when it was opened.
+fn get_resolved(server: Server, path: String) -> Result(BitArray, String) {
   case dict.get(server.entries, path) {
     Ok(File(data)) -> Ok(data)
     _ -> Error("not a file")
@@ -181,7 +186,7 @@ pub fn handle(server: Server, request: Request) -> #(Server, Response) {
         Ok(FileHandle(path, flags))
           if offset >= 0 && length > 0 && length <= 32_768
         ->
-          case int.bitwise_and(flags, 1) != 0, get(server, path) {
+          case int.bitwise_and(flags, 1) != 0, get_resolved(server, path) {
             True, Ok(data) -> {
               let size = int.min(length, bit_array.byte_size(data) - offset)
               case size > 0 {
@@ -205,7 +210,7 @@ pub fn handle(server: Server, request: Request) -> #(Server, Response) {
         Ok(FileHandle(path, flags)) if offset >= 0 ->
           case
             int.bitwise_and(flags, 2) != 0,
-            get(server, path),
+            get_resolved(server, path),
             bit_array.byte_size(data) <= 32_768
             && bit_array.bit_size(data) % 8 == 0
           {

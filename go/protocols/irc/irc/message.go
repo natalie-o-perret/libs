@@ -4,7 +4,6 @@
 package irc
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 )
@@ -149,7 +148,8 @@ func Parse(raw string) (*Message, error) {
 		return nil, fmt.Errorf("irc: empty command")
 	}
 
-	// --- params ---
+	// Reserve space for the command, target and typical parameters.
+	msg.Params = make([]string, 0, 4)
 	for raw != "" {
 		if raw[0] == ':' {
 			// trailing parameter — everything after the colon
@@ -177,7 +177,12 @@ func Parse(raw string) (*Message, error) {
 
 // Format encodes a Message to its wire representation (without CRLF).
 func Format(m *Message) string {
-	var buf bytes.Buffer
+	var buf strings.Builder
+	size := len(m.Command) + 1
+	for _, p := range m.Params {
+		size += 1 + len(p)
+	}
+	buf.Grow(size)
 
 	// Server tags must precede client-only tags.
 	if len(m.Tags) > 0 {
@@ -252,7 +257,7 @@ func parsePrefix(s string) *Prefix {
 
 func parseTags(s string) Tags {
 	tags := make(Tags)
-	for _, part := range strings.Split(s, ";") {
+	for part := range strings.SplitSeq(s, ";") {
 		if part == "" {
 			continue
 		}
@@ -277,7 +282,11 @@ var tagEscaper = strings.NewReplacer(
 func escapeTagValue(s string) string { return tagEscaper.Replace(s) }
 
 func unescapeTagValue(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
 	var out strings.Builder
+	out.Grow(len(s))
 	for i := 0; i < len(s); i++ {
 		if s[i] != '\\' {
 			out.WriteByte(s[i])
