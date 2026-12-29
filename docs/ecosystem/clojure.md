@@ -6,6 +6,8 @@ The comparisons cover public namespaces, command-line tools and their runtime de
 
 [All languages](README.md) · [Measured cases](measurements.md)
 
+[Benchmark results by component](../../benchmarks/results/clojure.md)
+
 ## [data](../../clojure/data/)
 
 | Component | Ecosystem reference | Where libs helps | Where the alternative fits | Evidence |

@@ -1,0 +1,24 @@
+Package {
+    name: "compare"
+    entry: "compare.main"
+    caps: [.Net, .Clock, .Random, .Fs, .Env, .Stdio, .Process, .Scheduler]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "data", source: .Path { path: "../data" } }
+        Dep { name: "anonymize", source: .Path { path: "../data/anonymize" }, caps: [.Random] }
+        Dep { name: "data.barcode", source: .Path { path: "../data/barcode" }, allow_ffi: true }
+        Dep { name: "typed_sql", source: .Path { path: "../sql" }, caps: [.Clock] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "functionalish", source: .Path { path: "../functionalish" }, caps: [.Scheduler] }
+        Dep { name: "api_docs", source: .Path { path: "../api-docs" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tui", source: .Path { path: "../tui" }, caps: [.Env], allow_ffi: true }
+        Dep { name: "http_helpers", source: .Path { path: "../protocols/http" } }
+        Dep { name: "mail", source: .Path { path: "../protocols/mail" } }
+        Dep { name: "ftp", source: .Path { path: "../protocols/ftp" }, caps: [.Net, .Clock, .Random, .Fs, .Scheduler], allow_ffi: true }
+        Dep { name: "sftp", source: .Path { path: "../protocols/sftp" }, allow_ffi: true }
+        Dep { name: "irc", source: .Path { path: "../protocols/irc" }, allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Random, .Stdio] }
+        Dep { name: "torrent", source: .Path { path: "../protocols/torrent" }, caps: [.Net, .Clock, .Random, .Fs, .Env, .Stdio, .Process, .Scheduler] }
+        Dep { name: "torrent.cli", source: .Path { path: "../protocols/torrent/app" }, caps: [.Net, .Clock, .Random, .Fs, .Env, .Stdio, .Process, .Scheduler], allow_ffi: true }
+    ]
+}

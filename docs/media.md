@@ -83,6 +83,24 @@ Do not rely on the reader for integrity verification. For example, libarchive
 can accept a gzip stream with an incorrect checksum. Nested archive formats
 such as 7z inside gzip are outside the contract.
 
+## Short-lived Clojure commands
+
+For repeated use from shell scripts, compile the Clojure media entry point
+in advance with Clojure CLI and JDK 21. From the repository root, choose a
+new output directory and keep the dependencies on the build machine.
+
+```sh
+work=$(mktemp -d)
+bash benchmarks/clojure/build-media.sh "$work/aot"
+"$work/aot/media" info image.png
+"$work/aot/media" read sample.zip 0 > first.bin
+```
+
+The launcher uses the same reader and checks. It caps HotSpot compilation
+at tier 1 to reduce startup cost. Rebuild after changing code or dependencies.
+For repeated calls inside a running JVM use the library directly. See the
+[startup measurements](../benchmarks/clojure/README.md#optional-media-launcher).
+
 ## Verify the output
 
 Install `libarchive-tools` and `zstd` in addition to the readers above.

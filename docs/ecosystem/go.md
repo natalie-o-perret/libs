@@ -11,6 +11,8 @@ maps. On a cheap transformation the sequential library was faster than either
 parallel implementation. For a service starting with OpenAPI as its source of
 truth, a contract generator is a better fit than our router.
 
+[Benchmark results by component](../../benchmarks/results/go.md)
+
 ## [api-docs](../../go/api-docs/)
 
 | Component | Ecosystem reference | Where libs helps | Where the alternative fits | Evidence |

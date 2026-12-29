@@ -28,6 +28,8 @@ class WorkflowTests(unittest.TestCase):
             "go/protocols/irc/go.sum": ["go-ci", "go-api-docs", "conformance"],
             "clojure/protocols/irc/deps.edn": ["clojure", "clojure-benchmarks", "conformance"],
             "clojure/data/deps.edn": ["clojure", "clojure-benchmarks", "media"],
+            "benchmarks/go/go.mod": ["benchmarks"],
+            ".github/workflows/benchmarks.yml": ["benchmarks"],
             ".github/workflows/clojure-benchmarks.yml": ["clojure-benchmarks"],
             "blood/package.lock": ["blood", "conformance", "media"],
             "tools/archive/main.c": ["media"],
