@@ -1,0 +1,9 @@
+Revision 97958d5a5874ead4ab53a3fcec4451348e4b3cd4
+Linux 7.0.0-1020-azure x86_64 GNU/Linux
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+NUMA node0 CPU(s):                       0-3
+Python 3.12.3
+ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers
+bsdtar 3.7.2 - libarchive 3.7.2 zlib/1.3 liblzma/5.4.5 bz2lib/1.0.8 liblz4/1.9.4 libzstd/1.5.5
+gzip 1.12
