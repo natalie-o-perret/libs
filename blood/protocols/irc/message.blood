@@ -48,7 +48,7 @@ pub fn parse_prefix(text: str) -> Prefix from {} {
 pub fn parse(raw: str) -> Message from {} fails { Error } {
     let end = raw.len()
     while end > 0 && (raw.byte(end - 1) == 13 || raw.byte(end - 1) == 10) { end = end - 1 }
-    let text = raw[0..end]
+    let text = raw[0..end].clone()
     if text.is_empty() { fail Error.Empty }
     let tags = Map.new<str, str>()
     let prefix: Option<Prefix> = .None
