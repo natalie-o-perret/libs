@@ -53,6 +53,10 @@ A shared dependency measures the cost of the surrounding API and conversions.
   finalisation and commit respectively.
 - [FTP](src/bench_ftp.erl) uses separate authenticated sessions on one loopback
   daemon. TLS measures a verified handshake and greeting with a temporary CA.
+  The recorded runs used the local hostname. The fixture now issues the test
+  certificate explicitly for localhost so the short hostname and the fully
+  qualified runner name cannot disagree. A negative check rejects an unrelated
+  DNS name before timing. Both paths still verify the certificate and name.
   The native in-memory store handles one root file with quotas. Configuration
   compares extracting the listed TOML settings.
 - [IRC](src/bench_irc.erl) uses irc_parser 0.1.0 for a common message and a

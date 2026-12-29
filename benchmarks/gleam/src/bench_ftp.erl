@@ -1,6 +1,7 @@
 -module(bench_ftp).
 -export([run/0]).
 -include_lib("kernel/include/file.hrl").
+-include_lib("public_key/include/public_key.hrl").
 -import(bench_runner,[compare/5,selected/1,scratch/1]).
 
 run() ->
@@ -82,9 +83,14 @@ transfer(Session,Payload) ->
 secure() ->
     {ok,_} = application:ensure_all_started(ssl),
     CertOpts = [{digest,sha256},{key,{rsa,2048,65537}}],
-    Identity = public_key:pkix_test_data(#{root=>CertOpts,intermediates=>[],peer=>CertOpts}),
-    {ok,Name} = inet:gethostname(),
+    %% A runner's short hostname can differ from OTP's default certificate name.
+    Name = "localhost",
+    San = #'Extension'{extnID = ?'id-ce-subjectAltName',
+                       extnValue = [{dNSName,Name}], critical = false},
+    Peer = [{extensions,[San]}|CertOpts],
+    Identity = public_key:pkix_test_data(#{root=>CertOpts,intermediates=>[],peer=>Peer}),
     true = public_key:pkix_verify_hostname(proplists:get_value(cert,Identity),[{dns_id,Name}]),
+    false = public_key:pkix_verify_hostname(proplists:get_value(cert,Identity),[{dns_id,"other.invalid"}]),
     Roots = proplists:get_value(cacerts,Identity),
     {ok,L} = ssl:listen(0,[binary,{ip,{127,0,0,1}},{active,false}|Identity]),
     {ok,{_,Port}} = ssl:sockname(L),
