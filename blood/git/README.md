@@ -10,6 +10,8 @@ then publishes the new tip with a Git-compatible ref lock. Neither the library
 nor the CLI launches a Git subprocess. The [interop tests](repository_tests.blood)
 use Git as an independent reader and writer.
 
+[Compare bgit with the SDK and Git](../../docs/ecosystem/blood.md#git).
+
 ## Try it
 
 Follow the [workspace setup](../README.md#development). Run these commands in

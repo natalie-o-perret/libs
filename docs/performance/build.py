@@ -83,6 +83,10 @@ def load():
     for lang in LANGS:
         baseline = report.read(report.RESULTS / f"{lang}.tsv", report.inventory(lang))
         repeat = report.matched(BENCH / "repeat" / f"{lang}.tsv", baseline)
+        # Both live runs cover the entire inventory. The 291-case study
+        # only includes workloads measured in its first archived pass.
+        archived = report.read(HERE / "first" / f"{lang}-1.tsv")
+        baseline = {key: baseline[key] for key in archived}
         previous = read_passes(HERE / "first", lang, baseline, 3)
         latest = [report.matched(folder / f"{lang}-{i}.tsv", baseline) for folder, i in final_paths()]
         for key in baseline:
