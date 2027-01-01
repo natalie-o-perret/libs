@@ -4,9 +4,9 @@
 
 Each ratio divides the libs median by the alternative median for this operation. Above 1 means libs took longer. For operations labelled `CLI` both times include process launch. Overlap compares the minimum-to-maximum sample ranges. It is descriptive and carries no significance test.
 
-Of 65 medians, 53 were lower, 12 higher and 0 equal. These counts give every fixture one vote irrespective of cost or frequency.
+Of 67 medians, 55 were lower, 12 higher and 0 equal. These counts give every fixture one vote irrespective of cost or frequency.
 
-The [second run](../repeat/blood.tsv) rebuilt the suite and repeated all fixtures. On both runs, 53 medians were lower and 11 were higher. Only the last column uses the second run.
+The [second run](../repeat/blood.tsv) rebuilt the suite and repeated all fixtures. On both runs, 55 medians were lower and 11 were higher. Only the last column uses the second run.
 
 ## [data](../../docs/ecosystem/blood.md#data)
 
@@ -142,3 +142,15 @@ The [second run](../repeat/blood.tsv) rebuilt the suite and repeated all fixture
 | 63 | `history`, file store and SQLite archive | Parse PRIVMSG and select latest 5 of 32 | irctokens + list | 2.710 µs | 1.836 µs | 1.48× | no | 2.02× |
 | 64 | CTCP and DCC | Decode CTCP ACTION arguments | Python re | 67.8 ns | 439.9 ns | 0.154× | no | 0.216× |
 | 65 | XDCC bot and `ircx` | Format XDCC pack request | Python int + format | 24.1 ns | 171.8 ns | 0.14× | no | 0.106× |
+
+## [git](../../docs/ecosystem/blood.md#git)
+
+| ID | Component | Measured operation | Alternative | libs | Alternative time | Ratio | Ranges overlap | Repeat ratio |
+| --- | --- | --- | --- | ---: | ---: | ---: | --- | ---: |
+| 66 | Bare repositories, commits and branches | CLI create a local branch at HEAD | git branch | 1.570 ms | 1.717 ms | 0.914× | yes | 0.744× |
+
+## [git/cli](../../docs/ecosystem/blood.md#gitcli)
+
+| ID | Component | Measured operation | Alternative | libs | Alternative time | Ratio | Ranges overlap | Repeat ratio |
+| --- | --- | --- | --- | ---: | ---: | ---: | --- | ---: |
+| 67 | Local Git commands | CLI print a 64 KiB binary blob | git show | 1.589 ms | 1.646 ms | 0.966× | yes | 0.834× |

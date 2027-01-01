@@ -1,0 +1,152 @@
+namespace bgit.cli
+
+priv const HELP: str = """
+Bloody Git
+
+bgit <command> <repo> [arguments]
+
+  init   DIR                             create a bare repository
+  commit DIR BRANCH PATH FILE MESSAGE    commit one local file at PATH
+  commit-many DIR BRANCH MESSAGE PATH FILE [PATH FILE ...]
+  rm     DIR BRANCH PATH MESSAGE         commit a deletion
+  branch DIR [NAME [FROM]]               list branches or create one
+  merge  DIR TARGET SOURCE               fast-forward TARGET
+  log    DIR [REV]                       list the latest 100 commits
+  show   DIR REV[:PATH]                  print a patch or raw blob
+  diff   DIR FROM TO                     compare commits
+  status DIR                             inspect a working tree
+"""
+
+priv fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+}
+
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, bgit.Error, git.Error } {
+    if args.len() < 2 {
+        out(HELP)?
+        return if args.len() == 1 && args[0] == "--help" { 0 } else { 2 }
+    }
+    let cmd = args[0].clone()
+    let dir = args[1].clone()
+    let count = args.len()
+    if cmd == "init" && count == 2 {
+        bgit.init_bare(dir)?
+        out("Initialised bare repository in $dir\n")?
+        return 0
+    }
+    if (cmd == "commit" && count == 6) || (cmd == "rm" && count == 5)
+        || (cmd == "commit-many" && count >= 6 && count % 2 == 0) {
+        let author = std.sys.Env.var("GIT_AUTHOR_NAME") ?? "Local user"
+        let email = std.sys.Env.var("GIT_AUTHOR_EMAIL") ?? "local@localhost"
+        let expected = bgit.head(dir, args[2])?
+        let changes: Vec<bgit.Change> = []
+        let message = if cmd == "rm" {
+            changes.push(bgit.Change { path: args[3].clone() })
+            args[4].clone()
+        } else if cmd == "commit" {
+            changes.push(bgit.Change { path: args[3].clone(), data: .Some(std.sys.Fs.read(args[4])?) })
+            args[5].clone()
+        } else {
+            let i: u64 = 4
+            while i < count {
+                let bytes = std.sys.Fs.read(args[i + 1])?
+                changes.push(bgit.Change { path: args[i].clone(), data: .Some(bytes) })
+                i += 2
+            }
+            args[3].clone()
+        }
+        let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
+        let oid = bgit.commit_files(dir, args[2], expected, changes, message, "$author <$email>", now)?
+        out("$oid\n")?
+        return 0
+    }
+    if cmd == "branch" && (count == 3 || count == 4) {
+        bgit.create_branch(dir, args[2], args.get_cloned(3) ?? "HEAD")?
+        return 0
+    }
+    if cmd == "merge" && count == 4 {
+        let expected = bgit.head(dir, args[2])?
+        if expected.is_empty() { fail bgit.Error.MissingRevision }
+        let oid = bgit.fast_forward(dir, args[2], args[3], expected)?
+        out("$oid\n")?
+        return 0
+    }
+    // A bare repository may be nested inside an unrelated working tree.
+    let repo = git.open_bare(dir) catch { _ => git.open(dir)? }
+    if cmd == "branch" && count == 2 {
+        let current = git.refs.head_branch(repo)?
+        let branches = git.refs.list_branches(repo)?
+        for item in branches {
+            let name = item.name[11..item.name.len()].clone()
+            let mark = if current == .Some(name.clone()) { "*" } else { " " }
+            out("$mark $name\n")?
+        }
+        return 0
+    }
+    if cmd == "status" && count == 2 {
+        if repo.bare { fail bgit.Error.InvalidRepo }
+        let entries = git.status.status(repo, git.status.Options.default())?
+        for e in entries { out("${e.xy()} ${e.path}\n")? }
+        return 0
+    }
+    let store = git.object.Store.open(repo)?
+    if cmd == "log" && count <= 3 {
+        let revision = args.get_cloned(2) ?? "HEAD"
+        let start = git.rev.rev_parse(repo, mut store, revision)?
+        let walk = git.rev.Walk.new(git.rev.WalkOptions { max_count: 100 })
+        walk.push(start)
+        let entries = walk.walk(mut store)?
+        for row in entries { out("${row.oid.short_hex(12)} ${row.commit.summary}\n")? }
+        return 0
+    }
+    if cmd == "show" && count == 3 {
+        let id = git.rev.rev_parse(repo, mut store, args[2])?
+        let header = store.read_header(id)?
+        if header.kind is .Blob {
+            let bytes = store.read_blob(id)?
+            std.sys.Stdio.write_out(bytes)?
+        } else {
+            let commit = store.read_commit(id)?
+            let patch = bgit.patch(mut store, commit.parents.get_cloned(0), id)?
+            out("commit ${id.to_hex()}\nAuthor: ${commit.author.name} <${commit.author.email}>\n\n${commit.message}\n")?
+            std.sys.Stdio.write_out(patch.view_of())?
+        }
+        return 0
+    }
+    if cmd == "diff" && count == 4 {
+        let a = git.rev.rev_parse(repo, mut store, args[2])?
+        let b = git.rev.rev_parse(repo, mut store, args[3])?
+        let patch = bgit.patch(mut store, .Some(a), b)?
+        std.sys.Stdio.write_out(patch.view_of())?
+        return 0
+    }
+    out(HELP)?
+    2
+}
+
+priv fn report(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bgit: $message")
+    1
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run(std.os.args()) catch {
+            bgit.Error.NotFastForward => report("non-fast-forward merge refused"),
+            bgit.Error.Locked => report("another writer holds the branch lock"),
+            bgit.Error.Conflict => report("branch already exists or its head changed"),
+            bgit.Error.InvalidBranch => report("invalid branch name"),
+            bgit.Error.InvalidPath => report("invalid repository path"),
+            bgit.Error.PathConflict => report("path does not match an editable file"),
+            bgit.Error.InvalidAuthor => report("check GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL"),
+            bgit.Error.InvalidMessage => report("invalid or empty commit message"),
+            bgit.Error.MissingRevision => report("revision not found"),
+            bgit.Error.TooLarge => report("object too large"),
+            bgit.Error.InvalidRepo => report("invalid repository for this operation"),
+            git.Error.NotARepo => report("repository not found"),
+            std.sys.IoError { .. } => report("cannot access the file or repository"),
+            _ => report("cannot read or update this revision"),
+        }
+    }
+}

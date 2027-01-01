@@ -24,6 +24,7 @@ also supplies a client and a server.
 | SQL | [Typed queries](blood.md#sql) | [JDBC](clojure.md#sql) | [SQLite](gleam.md#gleam-sql) | [Queries](go.md#sql) | |
 | OpenAPI | [Router and UI](blood.md#api-docs) | [Ring and UI](clojure.md#api-docs) | | [Router and UI](go.md#api-docs) | [UI](roc.md#api-docs) |
 | Terminal UI | [TUI](blood.md#tui) | | | | [TUI](roc.md#tui) |
+| Git | [Library](blood.md#git) and [CLI](blood.md#gitcli) | | | | |
 | FTP | [Client and server](blood.md#protocolsftp) | [Client and server](clojure.md#protocolsftp) | [Client and test server](gleam.md#gleam-protocolsftp) | [Client and server](go.md#protocolsftp) | [Wire](roc.md#protocolsftp) |
 | HTTP helpers | [HTTP](blood.md#protocolshttp) | | | | [HTTP](roc.md#protocolshttp) |
 | IRC client, server and bouncer | [IRC](blood.md#protocolsirc) | [IRC](clojure.md#protocolsirc) | [IRC](gleam.md#gleam-protocolsirc) | [IRC](go.md#protocolsirc) | [IRC](roc.md#protocolsirc) |
@@ -44,8 +45,9 @@ also supplies a client and a server.
 ## How to read the evidence
 
 This survey starts from the [code reviewed on 28 December 2026](https://github.com/natalie-o-perret/libs/tree/9719bff26b738986c2f1bf0fbec618474b4a6254).
-The tables group public operations that serve the same purpose. Commands
-appear with their parent library. A client, a daemon and a bouncer have
+The tables group public operations that serve the same purpose. Most commands
+appear with their parent library. The Git CLI has its own comparison because
+its command-line interface serves a different audience. A client, a daemon and a bouncer have
 different alternatives, so each gets its own comparison. Examples, vendored
 assets and benchmark runners do not count as separate libraries.
 

@@ -1,6 +1,6 @@
 # Component benchmarks
 
-Each of the 291 rows in the [ecosystem inventory](../docs/ecosystem/README.md)
+Each of the 293 rows in the [ecosystem inventory](../docs/ecosystem/README.md)
 has one executable comparison. Open the language report to see **what was
 timed**, the actual alternative, both medians, their ratio and whether the
 observed ranges overlap. The [code changes](changes.md) have a separate
@@ -9,7 +9,7 @@ comparison with the previous implementation.
 <!-- start counts -->
 | Language | Cases | Lower libs median | Higher libs median | Equal | Overlapping ranges | Lower both times | Higher both times | Samples |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [Blood](results/blood.md) | 65 | 53 | 12 | 0 | 8 | 53 | 11 | [First](results/blood.tsv) · [Repeat](repeat/blood.tsv) |
+| [Blood](results/blood.md) | 67 | 55 | 12 | 0 | 10 | 55 | 11 | [First](results/blood.tsv) · [Repeat](repeat/blood.tsv) |
 | [Clojure](results/clojure.md) | 61 | 11 | 50 | 0 | 26 | 7 | 47 | [First](results/clojure.tsv) · [Repeat](repeat/clojure.tsv) |
 | [Gleam](results/gleam.md) | 44 | 9 | 35 | 0 | 16 | 7 | 34 | [First](results/gleam.tsv) · [Repeat](repeat/gleam.tsv) |
 | [Go](results/go.md) | 60 | 22 | 38 | 0 | 42 | 12 | 32 | [First](results/go.tsv) · [Repeat](repeat/go.tsv) |
@@ -17,7 +17,7 @@ comparison with the previous implementation.
 <!-- end counts -->
 
 The last two count columns compare both runs. The other counts use the
-first run. Overlap can occur in either median column. We repeated all
+first run. Overlap can occur in either median column. We repeated the original
 291 comparisons from the top-level launcher. In both runs, libs had the
 lower median in 128 cases and the higher median in 134. The other 29
 changed direction. In 68 cases every libs sample exceeded every alternative
@@ -33,9 +33,34 @@ does not measure Data Matrix, and rendering an HTML template does not run
 a browser. These are elapsed-time comparisons. They do not measure peak
 memory, throughput under sustained load or general protocol conformance.
 
-The snapshot covers fixes in [PR 14](https://github.com/natalie-o-perret/libs/pull/14).
+The original snapshot covers fixes in [PR 14](https://github.com/natalie-o-perret/libs/pull/14).
 The measured source tree is `620d7634ba9d6c4854ea59c11920e153dfa3ff72`.
 An Actions run measures its own checkout and records that revision.
+
+### Separate Git measurements
+
+Blood 66 and 67 were added after the original 291 cases. The
+[driver](bgit.py) compares two copies of a bare repository with one commit.
+Each invocation of `bgit branch` or `git branch` creates a fresh branch at
+HEAD. The driver checks every resulting object ID outside the timer. The
+`show` case reads a loose 64 KiB blob containing 256 repetitions of the
+byte values 0 through 255. Both outputs must match it exactly.
+
+Both runs used Linux x86-64 on a shared AMD EPYC 9V45 host, Blood 0.0.19
+with `BLOOD_CPU=generic`, LLVM 19, Git 2.56.1 and CPython 3.12.16.
+Each pass launched fresh processes in alternating order, discarded one
+warm-up pair and kept seven pairs. Process launch and output capture are
+included. Run the following from the repository root with Git on PATH.
+
+```sh
+tool=$(mktemp -d)/bgit
+(cd blood && BLOOD_CPU=generic blood build bgit.cli.main --release -o "$tool")
+python3 -B benchmarks/bgit.py "$tool"
+python3 -B benchmarks/bgit.py "$tool"
+```
+
+These samples come from a different host and a later code revision.
+They do not change the [original performance study](../docs/performance/README.md).
 
 ## What changed and where time remains
 

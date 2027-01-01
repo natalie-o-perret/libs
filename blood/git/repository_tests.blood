@@ -1,0 +1,149 @@
+namespace bgit
+
+priv const AUTHOR: str = "Blood Test <test@example.org>"
+priv const WHEN: u64 = 1700000000
+
+test "branch names and tree paths are distinct, bounded and traversal-safe" {
+    assert valid_branch("feature/issue-12")
+    assert valid_path("src/docs/Irish text.md")
+    let branches: Vec<str> = ["", ".", "-", "@", "HEAD", "refs/heads/main", "../bad", "a/.x",
+        "a.lock/b", "x.lock", "x@{1}", "bare:", "a b", "a..b", "a//b", "a\\b"]
+    for name in branches { assert !valid_branch(name) }
+    let paths: Vec<str> = ["", "a/..", "a/./b", "../file", "x/.Git/config", ".git",
+        "git~1/HEAD", "../", "/tmp/bad", "a/", "a//b", "a\\b", "a\nb", "C:/bad"]
+    for path in paths { assert !valid_path(path) }
+}
+
+// Only this test helper invokes the reference implementation.
+priv fn reference(dir: str, args: Vec<str>) -> str
+    needs { std.sys.Process, std.sys.Env, std.test.Asserts, std.sys.Stdio } fails { std.sys.IoError } {
+    let cmd = std.sys.command("git")
+    let path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
+    cmd.env = .Some(["PATH=${path}", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"])
+    std.sys.arg(mut cmd, "-C")
+    std.sys.arg(mut cmd, dir)
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    let result = std.sys.Process.run_status(cmd)?
+    if !(result.status is .Code(0)) { std.sys.Stdio.eprintln(result.stderr) }
+    assert result.status is .Code(0)
+    result.stdout.trim()
+}
+
+test "Git fsck, show and pack-refs agree with native commits, tree ordering and fast-forward" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let tmp = std.r#test.TempDir.with_prefix("bgit-interop")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.path.join(tmp.path(), "project.git")
+        init_bare(dir)?
+        assert (try init_bare(dir)).is_err()
+        assert head(dir, "main")? == ""
+        assert write_blob(dir, "")? == "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+        let a = commit_file(dir, "main", "", "a/file", "hello\n", "Start", AUTHOR, WHEN)?
+        let b = commit_file(dir, "main", a, "a.txt", "peer", "Add peer", AUTHOR, WHEN + 1)?
+        create_branch(dir, "feature/nested", "main")?
+        let _ = reference(dir, ["gc", "--quiet"])?
+        assert head(dir, "feature/nested")? == b
+        let c = commit_file(dir, "feature/nested", b, "a/file", "changed\n", "Edit", AUTHOR, WHEN + 2)?
+        assert reference(dir, ["show", "main:a/file"])? == "hello"
+        assert reference(dir, ["show", "feature/nested:a/file"])? == "changed"
+        assert reference(dir, ["show", "feature/nested:a.txt"])? == "peer"
+        assert reference(dir, ["rev-parse", "feature/nested~2"])? == a
+        assert fast_forward(dir, "main", c, b)? == c
+        assert reference(dir, ["rev-parse", "HEAD"])? == c
+        assert reference(dir, ["log", "-1", "--format=%an %at %s"])? == "Blood Test 1700000002 Edit"
+        let _ = reference(dir, ["fsck", "--strict"])?
+    }
+}
+
+test "reject stale heads, divergent histories, path conflicts, injection and held locks" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("bgit-reject")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path().clone()
+        init_bare(dir)?
+        let a = commit_file(dir, "main", "", "a/b", "1", "Start", AUTHOR, WHEN)?
+        create_branch(dir, "other", a)?
+        let b = commit_file(dir, "main", a, "a/b", "2", "Left", AUTHOR, WHEN + 1)?
+        let c = commit_file(dir, "other", a, "a/b", "3", "Right", AUTHOR, WHEN + 1)?
+        assert (try fast_forward(dir, "main", c, b)) is .Err(Error.NotFastForward)
+        assert (try fast_forward(dir, "main", c, a)) is .Err(Error.Conflict)
+        assert (try create_branch(dir, "other", b)) is .Err(Error.Conflict)
+        assert (try commit_file(dir, "main", a, "a/b", "", "Stale", AUTHOR, WHEN)) is .Err(Error.Conflict)
+        assert (try commit_file(dir, "main", b, "a", "", "Bad", AUTHOR, WHEN)) is .Err(Error.PathConflict)
+        assert (try commit_file(dir, "main", b, "a/b/c", "", "Bad", AUTHOR, WHEN)) is .Err(Error.PathConflict)
+        assert (try commit_file(dir, "main", b, "a/b", "", "Bad", "X\n <x>", WHEN)) is .Err(Error.InvalidAuthor)
+        let lock = "${dir}/refs/heads/main.lock"
+        std.sys.write_text(lock, "held")?
+        assert (try commit_file(dir, "main", b, "a/b", "", "Lock", AUTHOR, WHEN)) is .Err(Error.Locked)
+        assert std.sys.Fs.read_text(lock)? == "held"
+        assert head(dir, "main")? == b
+        assert !std.sys.Fs.exists("${dir}/refs/heads/other.lock")?
+    }
+}
+
+test "Git-created SHA-256 repositories preserve executable modes and binary bytes" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let tmp = std.r#test.TempDir.with_prefix("bgit-sha256")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        let _ = reference(dir, ["init", "--bare", "--object-format=sha256", "-b", "main"])?
+        let blob = write_blob(dir, "original")?
+        let _ = reference(dir, ["update-index", "--add", "--cacheinfo", "100755,${blob},script"])?
+        let tree = reference(dir, ["write-tree"])?
+        let before = reference(dir, ["-c", "user.name=Test", "-c", "user.email=t@example.org",
+            "commit-tree", tree, "-m", "Original"] )?
+        let _ = reference(dir, ["update-ref", "refs/heads/main", before.clone()])?
+        let data = [0u8, 255, 17, 0, 3]
+        let after = commit_file(dir, "main", before, "script", data, "Binary", AUTHOR, WHEN)?
+        assert after.len() == 64
+        assert reference(dir, ["ls-tree", "main", "script"])?.starts_with("100755 blob ")
+        let object_id = reference(dir, ["rev-parse", "main:script"])?
+        assert object_id == git.Oid.hash_object(.Sha256, .Blob, data).to_hex()
+        let _ = reference(dir, ["fsck", "--strict"])?
+    }
+}
+
+test "symlinked ref and object directories never receive writes" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("bgit-links")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("repo")?
+        let outside = tmp.join("elsewhere")?
+        init_bare(dir)?
+        std.sys.Fs.create_dir(outside)?
+        let a = commit_file(dir, "main", "", "a", "1", "First", AUTHOR, WHEN)?
+        std.sys.Fs.symlink(outside, "${dir}/refs/heads/forbidden")?
+        assert (try create_branch(dir, "forbidden/branch", a)) is .Err(Error.PathConflict)
+        let key = "another blob"
+        let fan = git.Oid.hash_object(.Sha1, .Blob, key).short_hex(2)
+        std.sys.Fs.symlink(outside, "${dir}/objects/${fan}")?
+        assert (try write_blob(dir, key)) is .Err(Error.PathConflict)
+        assert std.sys.Fs.list(outside)?.is_empty()
+    }
+}
+
+test "one commit applies all file edits, prunes removed directories and aborts on a missing file" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let tmp = std.r#test.TempDir.with_prefix("bgit-batch")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        init_bare(dir)?
+        let initial: Vec<Change> = [
+            Change { path: "docs/a", data: .Some(std.bytes.of_str("first")) },
+            Change { path: "docs/b", data: .Some([]) },
+            Change { path: "unchanged", data: .Some(std.bytes.of_str("other")) },
+        ]
+        let a = commit_files(dir, "main", "", initial, "Three", AUTHOR, WHEN)?
+        let invalid: Vec<Change> = [Change { path: "docs/a" }, Change { path: "missing" }]
+        assert (try commit_files(dir, "main", a, invalid, "Fail", AUTHOR, WHEN)) is .Err(Error.PathConflict)
+        assert head(dir, "main")? == a
+        assert reference(dir, ["show", "HEAD:docs/a"])? == "first"
+        let remove: Vec<Change> = [Change { path: "docs/a" }, Change { path: "docs/b" }]
+        let b = commit_files(dir, "main", a, remove, "Prune", AUTHOR, WHEN + 1)?
+        assert reference(dir, ["ls-tree", "--name-only", "HEAD"])? == "unchanged"
+        let _ = commit_files(dir, "main", b, [Change { path: "unchanged" }], "Empty", AUTHOR, WHEN + 2)?
+        assert reference(dir, ["ls-tree", "HEAD"])?.is_empty()
+        assert reference(dir, ["rev-list", "--count", "HEAD"])? == "3"
+        let _ = reference(dir, ["fsck", "--strict"])?
+    }
+}

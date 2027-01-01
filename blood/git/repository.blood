@@ -1,0 +1,368 @@
+namespace bgit
+
+@derive(Eq, Show, Copy)
+pub enum Error {
+    InvalidBranch, InvalidPath, InvalidAuthor, InvalidMessage, InvalidRepo,
+    MissingRevision, Conflict, Locked, NotFastForward, BadObject, PathConflict, TooLarge, Io,
+}
+
+/// Accept a short branch name, never a revision expression or a path into another ref namespace.
+pub fn valid_branch(branch: str) -> bool {
+    if !git.refs.is_safe_ref_name(branch) || branch == "HEAD" || branch == "@"
+        || branch.starts_with("-") || branch.starts_with("refs/") || branch.contains("@{")
+        || branch.len() > 1000 { return false }
+    let parts = branch.split("/")
+    if parts.len() > 63 { return false }
+    for part in parts {
+        if part.ends_with(".lock") || part.len() > 250 { return false }
+    }
+    true
+}
+
+priv fn has_control(text: str) -> bool {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < 32 || c == 127 { return true }
+    }
+    false
+}
+
+/// File names are tree entries. They are never appended to a host filesystem path.
+pub fn valid_path(path: str) -> bool {
+    if path.is_empty() || path.len() > 4096 || path.starts_with("/") || path.ends_with("/")
+        || path.contains("//") || path.contains("\\") || path.contains(":") || has_control(path) {
+        return false
+    }
+    let parts = path.split("/")
+    if parts.len() > 64 { return false }
+    for part in parts {
+        if part.is_empty() || part.len() > 255 || part.ends_with(".") || part.ends_with(" ")
+            || std.bytes.eq_ignore_ascii_case(part, 0, part.len(), ".git")
+            || std.bytes.eq_ignore_ascii_case(part, 0, part.len(), "git~1") { return false }
+    }
+    true
+}
+
+/// Create a bare SHA-1 repository in a missing or empty directory.
+pub fn init_bare(dir: str) needs { std.sys.Fs } fails { Error } {
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        let root = std.sys.Fs.lstat(dir)?
+        if !(root.kind is .Dir) || !std.sys.Fs.list(dir)?.is_empty() { fail Error.InvalidRepo }
+        std.sys.Fs.create_dir("${dir}/objects")?
+        std.sys.Fs.create_dir("${dir}/objects/info")?
+        std.sys.Fs.create_dir("${dir}/objects/pack")?
+        std.sys.Fs.create_dir("${dir}/refs")?
+        std.sys.Fs.create_dir("${dir}/refs/heads")?
+        std.sys.Fs.create_dir("${dir}/refs/tags")?
+        std.sys.Fs.write_atomic("${dir}/config", "[core]\n\trepositoryformatversion = 0\n\tbare = true\n")?
+        std.sys.Fs.write_atomic("${dir}/HEAD", "ref: refs/heads/main\n")?
+    } catch {
+        std.sys.IoError { .. } => fail Error.Io,
+        _ => ?,
+    }
+}
+
+priv fn repository(dir: str) -> git.Repo needs { std.sys.Fs } fails { Error } {
+    let repo = git.open_bare(dir) catch { _ => fail Error.InvalidRepo }
+    if repo.common_dir != repo.git_dir { fail Error.InvalidRepo }
+    repo
+}
+
+priv fn store_for(repo: git.Repo) -> git.object.Store needs { std.sys.Fs } fails { Error } {
+    git.object.Store.open(repo) catch { _ => fail Error.BadObject }
+}
+
+// Check each component before traversing it. Writers must never follow symlinked
+// object fan-out or reference directories.
+priv fn directory(path: str, create: bool) needs { std.sys.Fs } fails { Error } {
+    if create {
+        let made = try {
+            std.sys.Fs.create_dir(path)?
+            true
+        } catch {
+            std.sys.IoError { kind: .Exists, .. } => false,
+            _ => fail Error.Io,
+        }
+        if made { return }
+    }
+    let meta = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return,
+        _ => fail Error.Io,
+    }
+    if !(meta.kind is .Dir) { fail Error.PathConflict }
+}
+
+priv fn branch_path(repo: git.Repo, branch: str, create: bool) -> str needs { std.sys.Fs } fails { Error } {
+    if !valid_branch(branch) { fail Error.InvalidBranch }
+    let name = "refs/heads/${branch}"
+    let parts = name.split("/")
+    let path = repo.git_dir.clone()
+    for i in 0..parts.len() {
+        path.push("/")
+        path.push(parts[i])
+        if i + 1 < parts.len() { directory(path, create)? }
+    }
+    let meta = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return path,
+        _ => fail Error.Io,
+    }
+    if !(meta.kind is .File) { fail Error.PathConflict }
+    path
+}
+
+priv fn tip(repo: git.Repo, branch: str) -> str needs { std.sys.Fs } fails { Error } {
+    let _ = branch_path(repo, branch, false)?
+    let item = git.refs.read_ref(repo, "refs/heads/${branch}") catch {
+        git.Error.RefNotFound => return "",
+        _ => fail Error.BadObject,
+    }
+    match item.target {
+        .Direct { oid } => oid.to_hex(),
+        .Symbolic { .. } => fail Error.InvalidBranch,
+    }
+}
+
+/// Full object ID, or an empty string if this branch has no commits.
+pub fn head(dir: str, branch: str) -> str needs { std.sys.Fs } fails { Error } {
+    tip(repository(dir)?, branch)?
+}
+
+priv fn release_lock(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(path)
+}
+
+// Match Git's exclusive .lock protocol. Always compare *after* obtaining
+// the lock. Failed writes leave the previous tip and other writers' locks alone.
+priv fn publish(repo: git.Repo, branch: str, expected: str, next: git.Oid)
+    needs { std.sys.Fs } fails { Error } {
+    if !valid_branch(branch) { fail Error.InvalidBranch }
+    if expected.is_empty() {
+        // Check packed prefixes before creating directories that could mask them.
+        let name = "refs/heads/${branch}"
+        let refs = git.refs.list_branches(repo) catch { _ => fail Error.BadObject }
+        for item in refs {
+            if item.name.starts_with("${name}/") || name.starts_with("${item.name}/") {
+                fail Error.PathConflict
+            }
+        }
+    }
+    let path = branch_path(repo, branch, true)?
+    let lock = "${path}.lock"
+    let fd = std.sys.Fs.open(lock, .CreateNew) catch {
+        std.sys.IoError { kind: .Exists, .. } => fail Error.Locked,
+        _ => fail Error.Io,
+    }
+    errdefer release_lock(lock)
+    let wrote = try std.sys.Fs.write_all(fd, "${next.to_hex()}\n")
+    std.sys.Fs.close(move fd) catch { _ => fail Error.Io }
+    if wrote.is_err() { fail Error.Io }
+    if tip(repo, branch)? != expected { fail Error.Conflict }
+    std.sys.Fs.rename(lock, path) catch { _ => fail Error.Io }
+}
+
+priv fn resolve_commit(repo: git.Repo, mut store: git.object.Store, revision: str)
+    -> git.Oid needs { std.sys.Fs } fails { Error } {
+    let fmt = repo.object_format() catch { _ => fail Error.InvalidRepo }
+    let oid: git.Oid = if revision == "HEAD" {
+        git.refs.resolve_ref(repo, "HEAD") catch { _ => fail Error.MissingRevision }
+    } else if revision.len() == fmt.hex_len() && git.Oid.try_from_hex(revision).is_some() {
+        git.Oid.parse(revision) catch { _ => fail Error.MissingRevision }
+    } else {
+        let hex = tip(repo, revision)?
+        git.Oid.parse(hex) catch { _ => fail Error.MissingRevision }
+    }
+    let _ = store.read_commit(oid) catch { _ => fail Error.MissingRevision }
+    oid
+}
+
+/// Create a branch at a local branch, HEAD or a full commit ID.
+pub fn create_branch(dir: str, branch: str, revision: str) needs { std.sys.Fs } fails { Error } {
+    let repo = repository(dir)?
+    let store = store_for(repo)?
+    let oid = resolve_commit(repo, mut store, revision)?
+    publish(repo, branch, "", oid)?
+}
+
+/// Move target only if its current ID equals expected and is an ancestor
+/// of source. Supply a full source ID to merge exactly a reviewed commit.
+pub fn fast_forward(dir: str, target: str, source: str, expected: str)
+    -> str needs { std.sys.Fs } fails { Error } {
+    let repo = repository(dir)?
+    let store = store_for(repo)?
+    if tip(repo, target)? != expected { fail Error.Conflict }
+    let next = resolve_commit(repo, mut store, source)?
+    if !expected.is_empty() {
+        let before = git.Oid.parse(expected) catch { _ => fail Error.MissingRevision }
+        let base = git.rev.merge_base(mut store, before, next) catch { _ => fail Error.BadObject }
+        if base != .Some(before) { fail Error.NotFastForward }
+    }
+    publish(repo, target, expected, next)?
+    next.to_hex()
+}
+
+priv fn write_object(repo: git.Repo, fmt: git.ObjectFormat, kind: git.ObjectKind, data: [u8])
+    -> git.Oid needs { std.sys.Fs } fails { Error } {
+    // Keep even incompressible objects within the SDK reader's 64 MiB limit.
+    if data.len > 63 * 1024 * 1024 { fail Error.TooLarge }
+    let oid = git.Oid.hash_object(fmt, kind, data)
+    let hex = oid.to_hex()
+    let fan = "${repo.objects_dir()}/${hex[0..2]}"
+    directory(fan, true)?
+    let path = "${fan}/${hex[2..hex.len()]}"
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(kind.name())
+    bytes.push_byte(' ')
+    bytes.push_u64(data.len)
+    bytes.push_byte(0)
+    bytes.push_bytes(data)
+    let packed = std.compress.deflate.deflate_zlib(bytes.view_of())
+    std.sys.Fs.write_atomic(path, packed) catch { _ => fail Error.Io }
+    oid
+}
+
+/// Write a loose blob and return its full ID, without moving any branch.
+pub fn write_blob(dir: str, data: [u8]) -> str needs { std.sys.Fs } fails { Error } {
+    let repo = repository(dir)?
+    let fmt = repo.object_format() catch { _ => fail Error.InvalidRepo }
+    write_object(repo, fmt, .Blob, data)?.to_hex()
+}
+
+// Git sorts directory entries as though their names ended in '/'.
+priv fn sort_key(item: git.object.TreeEntry) -> str {
+    if item.is_dir() { "${item.name}/" } else { item.name.clone() }
+}
+
+priv fn encode_tree(tree: git.object.Tree) -> std.bytes.Bytes fails { Error } {
+    let bytes = std.bytes.Bytes.new()
+    for entry in tree.entries {
+        let mode = match entry.mode {
+            0x4000 => "40000",
+            0x81a4 => "100644",
+            0x81ed => "100755",
+            0xa000 => "120000",
+            0xe000 => "160000",
+            _ => fail Error.BadObject,
+        }
+        bytes.push_str(mode)
+        bytes.push_byte(' ')
+        bytes.push_str(entry.name)
+        bytes.push_byte(0)
+        for i in 0..entry.oid.raw_len() { bytes.push_byte(entry.oid.byte(i)) }
+    }
+    bytes
+}
+
+// Copy only the edited path's ancestors. All untouched objects keep their IDs.
+priv fn edit_tree(repo: git.Repo, mut store: git.object.Store, fmt: git.ObjectFormat,
+    old: Option<git.Oid>, parts: Vec<str>, depth: u64, blob: Option<git.Oid>)
+    -> Option<git.Oid> needs { std.sys.Fs } fails { Error } {
+    let tree = git.object.Tree { entries: [] }
+    if old is .Some(id) {
+        tree = store.read_tree(id) catch { _ => fail Error.BadObject }
+        // SDK decoding replaces invalid UTF-8. Never silently rename such entries.
+        let original = encode_tree(tree)?
+        if git.Oid.hash_object(fmt, .Tree, original.view_of()) != id { fail Error.BadObject }
+    }
+    let name = parts[depth].clone()
+    let previous = tree.find(name)
+    let leaf = depth + 1 == parts.len()
+    let child: Option<git.Oid> = .None
+    let mode: u32 = if leaf { 0x81a4 } else { 0x4000 }
+    if previous is .Some(item) {
+        if (leaf && !item.is_file()) || (!leaf && !item.is_dir()) { fail Error.PathConflict }
+        mode = item.mode
+        child = .Some(item.oid)
+    }
+    if child.is_none() && blob.is_none() { fail Error.PathConflict }
+    let next = if leaf { blob } else {
+        edit_tree(repo, mut store, fmt, child, parts, depth + 1, blob)?
+    }
+    if child.is_some() {
+        for i in 0..tree.entries.len() {
+            if tree.entries[i].name != name { continue }
+            if next is .Some(id) {
+                tree.entries[i].oid = id
+            } else {
+                let _ = tree.entries.try_remove(i)
+            }
+            break
+        }
+    } else {
+        let .Some(id) = next else { fail Error.PathConflict }
+        tree.entries.push(git.object.TreeEntry { name: name.clone(), mode: mode, oid: id })
+        tree.entries.sort_by { a, b => sort_key(a).cmp(sort_key(b)) }
+    }
+    // Prune empty subdirectories. The root always has a real tree object.
+    if depth > 0 && tree.entries.is_empty() { return .None }
+    let payload = encode_tree(tree)?
+    .Some(write_object(repo, fmt, .Tree, payload.view_of())?)
+}
+
+priv fn valid_author(author: str) -> bool {
+    if has_control(author) || !author.ends_with(">") { return false }
+    let split = author.find(" <") catch { std.NotFound { .. } => return false }
+    if split == 0 || split + 3 >= author.len() { return false }
+    let name = author[0..split]
+    let email = author[split + 2..author.len() - 1]
+    !name.trim().is_empty() && !name.contains("<") && !name.contains(">")
+        && !email.contains("<") && !email.contains(">") && !email.contains(" ")
+}
+
+/// Commit a file directly to a branch. expected is its full prior ID or "" for
+/// an unborn branch. author is "Name <email>" and timestamp is Unix seconds.
+pub fn commit_file(dir: str, branch: str, expected: str, path: str, data: [u8],
+    message: str, author: str, timestamp: u64) -> str needs { std.sys.Fs } fails { Error } {
+    if data.len > 63 * 1024 * 1024 { fail Error.TooLarge }
+    let bytes: Vec<u8> = []
+    bytes.push_bytes(data)
+    let change = Change { path: path.clone(), data: .Some(bytes) }
+    commit_files(dir, branch, expected, [change], message, author, timestamp)?
+}
+
+/// Omit data to delete a file. Some([]) writes an empty file.
+pub struct Change {
+    pub path: str
+    pub data: Option<Vec<u8>> = .None
+}
+
+/// Apply changes in order, then publish a single commit under the ref lock.
+/// A failure anywhere in the batch leaves the branch untouched.
+pub fn commit_files(dir: str, branch: str, expected: str, changes: Vec<Change>,
+    message: str, author: str, timestamp: u64) -> str needs { std.sys.Fs } fails { Error } {
+    if changes.is_empty() { fail Error.InvalidPath }
+    for change in changes {
+        if !valid_path(change.path) { fail Error.InvalidPath }
+    }
+    if !valid_author(author) || timestamp > 9_223_372_036_854_775_807 { fail Error.InvalidAuthor }
+    if message.trim().is_empty() || std.bytes.find_byte(message, 0, message.len(), 0) < message.len() {
+        fail Error.InvalidMessage
+    }
+    let repo = repository(dir)?
+    if tip(repo, branch)? != expected { fail Error.Conflict }
+    let fmt = repo.object_format() catch { _ => fail Error.InvalidRepo }
+    let store = store_for(repo)?
+    let old: Option<git.Oid> = .None
+    if !expected.is_empty() {
+        let oid = git.Oid.parse(expected) catch { _ => fail Error.MissingRevision }
+        let parent = store.read_commit(oid) catch { _ => fail Error.BadObject }
+        old = .Some(parent.tree)
+    }
+    for change in changes {
+        let blob: Option<git.Oid> = .None
+        if change.data is .Some(bytes) {
+            blob = .Some(write_object(repo, fmt, .Blob, bytes)?)
+        }
+        old = edit_tree(repo, mut store, fmt, old, change.path.split("/"), 0, blob)?
+    }
+    let .Some(tree) = old else { fail Error.BadObject }
+    let payload = "tree ${tree.to_hex()}\n"
+    if !expected.is_empty() { payload.push("parent ${expected}\n") }
+    let identity = "${author} ${timestamp} +0000\n"
+    payload.push("author ${identity}committer ${identity}\n")
+    payload.push(message)
+    if !message.ends_with("\n") { payload.push("\n") }
+    let next = write_object(repo, fmt, .Commit, payload)?
+    publish(repo, branch, expected, next)?
+    next.to_hex()
+}

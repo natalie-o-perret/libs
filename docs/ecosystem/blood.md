@@ -1,6 +1,6 @@
 # Blood
 
-The 14 [libraries](../../blood/README.md) and their apps are compared against the [Blood 0.0.19 standard library](https://github.com/anomalyco/blood/tree/v0.0.19/std) and [first-party packages](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/README.md). The reference version matches the installed SDK and [dependency lock](../../blood/package.lock).
+The 15 [libraries](../../blood/README.md) and their apps are compared against the [Blood 0.0.19 standard library](https://github.com/anomalyco/blood/tree/v0.0.19/std) and [first-party packages](https://github.com/anomalyco/blood/blob/v0.0.19/pkg/README.md). The reference version matches the installed SDK and [dependency lock](../../blood/package.lock).
 
 Where the catalogue had no direct match, the tables use a host tool or another language's library for the same task. Other Blood options may exist. Evidence links are local sources and tests. The [benchmarks](../../blood/bench/README.md) cover local workloads only. Read the [release warning](https://github.com/anomalyco/blood/releases/tag/v0.0.19) before evaluating experimental cryptography and TLS.
 
@@ -142,3 +142,15 @@ Where the catalogue had no direct match, the tables use a host tool or another l
 | `history`, file store and SQLite archive | [Ergo](https://github.com/ergochat/ergo) and [Blood sql.sqlite](https://github.com/anomalyco/blood/tree/v0.0.19/pkg/sql/sqlite) | Tests private-history ownership and per-device cursors across restarts, retention and clock rollback. SQLite supplies storage. | Choose integrated server history in Ergo if a separate replaying proxy is unnecessary. | [tests](../../blood/protocols/irc/runtime_tests.blood), [storage](../../blood/protocols/irc/apps/sqlite_history.blood) |
 | CTCP and DCC | [Irssi DCC](https://irssi.org/documentation/help/dcc/) | Parses quoted names, passive tokens and resume offsets. Loopback tests check cumulative acknowledgements and short transfers. | Irssi offers end-user transfer commands. Callers here still coordinate reverse DCC setup. | [messages](../../blood/protocols/irc/core_tests.blood), [transfers](../../blood/protocols/irc/transport_tests.blood) |
 | XDCC bot and `ircx` | [iroffer mod Dinoex](https://github.com/dinoex/iroffer-dinoex) | Parses pack listings and requests, reserves transfer slots and tests their release after failures. | Use iroffer for a dedicated DCC file server. The Blood bot leaves background transfers to the caller. | [tests](../../blood/protocols/irc/core_tests.blood), [bot](../../blood/protocols/irc/bot.blood), [CLI](../../blood/protocols/irc/apps/ircx.blood) |
+
+## [git](../../blood/git/)
+
+| Component | Ecosystem reference | Where libs helps | Where the alternative fits | Evidence |
+| --- | --- | --- | --- | --- |
+| Bare repositories, commits and branches | [Blood git](https://github.com/anomalyco/blood/tree/v0.0.19/pkg/git), [git branch](https://git-scm.com/docs/git-branch) | Initialise a bare repository, commit a batch of file edits and deletions, or fast-forward to a reviewed commit. The writer checks the expected branch tip under a ref lock. | Use the SDK directly for read-only access to packed objects, revision walks and index entries. Git can also rename branches or configure upstream tracking. | [writer](../../blood/git/repository.blood), [patches](../../blood/git/browse.blood), [interop tests](../../blood/git/repository_tests.blood) |
+
+## [git/cli](../../blood/git/cli/)
+
+| Component | Ecosystem reference | Where libs helps | Where the alternative fits | Evidence |
+| --- | --- | --- | --- | --- |
+| Local Git commands | [git show](https://git-scm.com/docs/git-show) | Commit local files directly to a named branch, inspect logs and patches, print a raw blob or check a working tree with one Blood executable. | Git also renders tree and annotated tag objects, supports custom log formats and can show combined merge diffs. | [commands](../../blood/git/cli/main.blood), [clone and push test](../../blood/git/cli/test.sh) |

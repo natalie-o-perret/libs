@@ -1,0 +1,10 @@
+Package {
+    name: "bgit.cli"
+    entry: "bgit.cli.main"
+    version: "0.1.0"
+    caps: [.Env, .Fs, .Stdio, .Clock]
+    deps: [
+        Dep { name: "bgit", source: .Path { path: ".." }, caps: [.Env, .Fs] }
+        Dep { name: "git", source: .Blood, caps: [.Env, .Fs] }
+    ]
+}

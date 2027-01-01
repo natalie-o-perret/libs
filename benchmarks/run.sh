@@ -19,6 +19,7 @@ case "$lang" in
     (
       cd "$out/ws"
       blood pkg fetch
+      blood build bgit.cli.main --release -o "$out/bgit"
       blood build compare.main --release -o "$out/compare"
       blood build ftpd.main --release -o "$out/ftpd"
       blood build media.cli.main -o "$out/media"
@@ -49,6 +50,7 @@ measure() {
     blood|roc)
       python3 -B benchmarks/native.py "$lang" "$out/compare"
       if [[ "$lang" == blood ]]; then
+        python3 -B benchmarks/bgit.py "$out/bgit"
         python3 -B benchmarks/listeners.py blood "$out/ftpd"
       else
         python3 -B benchmarks/listeners.py roc "$out/irc-server"
