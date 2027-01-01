@@ -14,7 +14,7 @@ Each directory with a `package.blood` is its own Blood package.
 | [`data`](data) | `data` | Codecs, pointers, traversal, selectors, schema examples, rendering and highlighting |
 | [`data/anonymize`](data/anonymize) | `anonymize` | Non-mutating identifier masking with consistent references |
 | [`data/barcode`](data/barcode) | `data.barcode` | Twelve barcode readers and ten writers through native ZXing |
-| [`git`](git) | `bgit` | Read and write Git repositories, commit files, compare revisions and fast-forward branches from Blood or the CLI |
+| [`git`](git) | `bgit` | Bloody Git reads and writes Git repositories, compares revisions and fast-forwards branches from Blood or the CLI |
 | [`media`](media) | `media` | Read images, audio, video and compressed archives |
 | [`sql`](sql) | `typed_sql` | Explicit typed row mapping and query helpers over Blood's SQL adapters |
 | [`tui`](tui) | `tui` | Incremental keyboard/mouse decoding, editing, styles, screens and tables |

@@ -5,7 +5,8 @@ bgit=${1:?pass the path to the bgit executable}
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 repo="$temp/example.git"
-export GIT_AUTHOR_NAME='Fál tester' GIT_AUTHOR_EMAIL='test@example.org'
+export GIT_AUTHOR_NAME='Bloody Git tester' GIT_AUTHOR_EMAIL='test@example.org'
+"$bgit" --help | grep -Fx 'Bloody Git'
 "$bgit" init "$repo"
 printf 'one\n' > "$temp/input"
 first=$("$bgit" commit "$repo" main src/test.txt "$temp/input" initial)

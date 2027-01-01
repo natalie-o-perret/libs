@@ -1,6 +1,8 @@
 namespace bgit.cli
 
 priv const HELP: str = """
+Bloody Git
+
 bgit <command> <repo> [arguments]
 
   init   DIR                             create a bare repository

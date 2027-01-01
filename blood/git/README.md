@@ -1,6 +1,7 @@
-# bgit
+# Bloody Git
 
-A local Git library and command-line tool in Blood. Create a bare repository,
+Bloody Git is a local Git library and command-line tool written in Blood.
+Both the package and the command are called `bgit`. Create a bare repository,
 commit files, inspect history and merge branches by fast-forward. Other Git
 clients can clone the result directly.
 
@@ -10,7 +11,7 @@ then publishes the new tip with a Git-compatible ref lock. Neither the library
 nor the CLI launches a Git subprocess. The [interop tests](repository_tests.blood)
 use Git as an independent reader and writer.
 
-[Compare bgit with the SDK and Git](../../docs/ecosystem/blood.md#git).
+[Compare Bloody Git with the SDK and Git](../../docs/ecosystem/blood.md#git).
 
 ## Try it
 

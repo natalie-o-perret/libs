@@ -1,4 +1,6 @@
-# bgit CLI
+# Bloody Git CLI
+
+Run `bgit --help` to list the commands.
 
 [Build the CLI and try the commands](../README.md#try-it) or
 [compare it with Git](../../../docs/ecosystem/blood.md#gitcli).
