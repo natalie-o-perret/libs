@@ -1,0 +1,31 @@
+namespace bgit
+
+priv fn patch_input(mut store: git.object.Store, id: Option<git.Oid>, mode: u32)
+    -> Vec<u8> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let .Some(oid) = id else { return [] }
+    if mode == 0xe000 { return std.bytes.of_str("Subproject commit ${oid.to_hex()}\n") }
+    let size = store.read_header(oid)?.size
+    if size > 1_048_576 { fail git.Error.ObjectTooLarge { size } }
+    store.read_blob(oid)?
+}
+
+/// Format a patch between two commits. Pass None as the base for a root commit.
+/// Limit inputs to 1 MiB per blob and output to 4 MiB. Never return a partial patch.
+pub fn patch(mut store: git.object.Store, base: Option<git.Oid>, head_id: git.Oid)
+    -> std.bytes.Bytes needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let before: Option<git.Oid> = .None
+    if base is .Some(id) { before = .Some(store.read_commit(id)?.tree) }
+    let after = store.read_commit(head_id)?.tree
+    let changes = git.diff.diff_trees(mut store, before, .Some(after), git.diff.TreeDiffOptions {})?
+    let out = std.bytes.Bytes.new()
+    for change in changes {
+        let a = patch_input(mut store, change.old_oid, change.old_mode)?
+        let b = patch_input(mut store, change.new_oid, change.new_mode)?
+        let part = git.diff.format_file_patch(change.path, change.old_mode, change.new_mode,
+            change.old_oid, change.new_oid, a, b, 3)
+        let size = out.len() + part.len()
+        if size > 4_194_304 { fail git.Error.ObjectTooLarge { size } }
+        out.push_bytes(part.view_of())
+    }
+    out
+}
